@@ -49,6 +49,7 @@ message Envelope {
     RelayStatus relay_status = 46;
     ServerInfo server_info = 47;
     HostStatus host_status = 48;
+    ConnectionSettings connection_settings = 49;
 
     ClipboardText clipboard_text = 50;
     ClipboardBlobStart clipboard_blob_start = 51;
@@ -122,4 +123,20 @@ message Hello {
 message Ping { uint64 sent_at_ms = 1; }
 message Pong { uint64 sent_at_ms = 1; }
 message ProtocolError { string code = 1; string message = 2; }
-message HostStatus { bool sleeping = 1; }
+// Mac -> phone: the Mac is going to sleep, or its battery changed (PROTOCOL-v2.md section 8.4).
+message HostStatus {
+  bool sleeping = 1;
+  bool battery_present = 2;      // false on a Mac without a battery, or when it can't be read
+  int32 battery_percent = 3;     // 0-100, valid when battery_present
+  bool charging = 4;             // plugged in and charging, or full on power
+}
+
+// Either side -> the other: the connection mode changed, so both keep the same one
+// (PROTOCOL-v2.md section 1.6). Also sent by the Mac at the start of every session.
+message ConnectionSettings {
+  string mode = 1;               // "relay", "local" or "both", as in the pairing URI
+  // The relay to use, sent by the Mac when it has one; empty from the phone.
+  string relay_host = 2;
+  uint32 relay_port = 3;
+  string relay_fingerprint = 4;
+}

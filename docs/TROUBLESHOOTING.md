@@ -34,6 +34,9 @@ phone again.
 - The **Connection** page on the Mac shows whether it is listening and on which address and port.
 - Some routers block Bonjour; the phone then falls back to the address in the pairing code, which
   goes stale if the Mac's IP address changes. Pair again, or use the relay with local fallback.
+- Changing the connection mode on one device changes it on the other while they are connected.
+  Change it while they are apart and the other device may not hear of it until they meet on a
+  path they both still use; pair again if they don't.
 
 ## Use local mode away from home with Tailscale
 
@@ -76,7 +79,8 @@ page.
 - **Mac is waiting for the phone.** The relay has the Mac, and the phone is asleep, offline or out
   of range. It connects by itself when the phone is back.
 - **Mac asleep or offline** (phone). No Mac is waiting at the relay: it is asleep, or Droidtosh is not
-  running on it.
+  running on it. In local mode the Mac says when it goes to sleep, and the phone then waits quietly
+  instead of retrying; it reconnects when the Mac wakes and shows up on the network again.
 - **Relay unreachable.** Check the internet connection of the device that shows it, and the relay.
 - **Phone not on this network (local mode)** (Mac), **Mac not found on this network (local mode)**
   or **No Wi-Fi (local mode)** (phone). Local mode only works on

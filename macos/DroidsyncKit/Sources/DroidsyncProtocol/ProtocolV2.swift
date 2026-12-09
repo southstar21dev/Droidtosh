@@ -49,6 +49,9 @@ public enum ProtocolV2 {
         // A link must reach the phone even across a short reconnect; the outbox TTL drops stale ones (§10).
         case .openURL:
             return true
+        // The phone must not miss a mode change, or the two could end up on different paths (§1.6).
+        case .connectionSettings:
+            return true
         default:
             return false
         }

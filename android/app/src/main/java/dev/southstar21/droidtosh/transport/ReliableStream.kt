@@ -142,6 +142,10 @@ class ReliableStream(
         return clock() - since >= ackDelayMs
     }
 
+    /** Whether an envelope with [payload] is still waiting for the peer's acknowledgement. */
+    @Synchronized
+    fun hasUnacked(payload: PayloadCase): Boolean = outbox.any { it.envelope.payloadCase == payload }
+
     @Synchronized
     fun stats(): Stats = Stats(outbox.size, evicted, expired, gaps, duplicates, retransmits)
 
@@ -192,6 +196,7 @@ class ReliableStream(
             PayloadCase.FIND_PHONE_REQUEST,
             PayloadCase.FIND_PHONE_STATE,
             PayloadCase.OPEN_URL,
+            PayloadCase.CONNECTION_SETTINGS,
         )
 
         fun isReliable(envelope: Envelope): Boolean = envelope.payloadCase in RELIABLE

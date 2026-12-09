@@ -5,6 +5,7 @@ import dev.southstar21.droidtosh.data.PairingCredentials
 import dev.southstar21.droidtosh.diagnostics.Diagnostics
 import dev.southstar21.droidtosh.diagnostics.DisconnectReason
 import dev.southstar21.droidtosh.protocol.v1.Ack
+import dev.southstar21.droidtosh.protocol.v1.ConnectionSettings
 import dev.southstar21.droidtosh.protocol.v1.Hello
 import dev.southstar21.droidtosh.protocol.v1.Ping
 import dev.southstar21.droidtosh.protocol.v1.Pong
@@ -76,6 +77,15 @@ class PhoneConnectionLoop(
             listOfNotNull(
                 credentials.localHost?.let { LocalEndpoint(it, credentials.localPort ?: LocalEndpoint.DEFAULT_PORT) },
             )
+
+        /** The connected Mac's battery (§8.4); null when the session ended or the Mac has none. */
+        fun onMacBattery(battery: MacBattery?) {}
+
+        /**
+         * The Mac's connection settings (§1.6). Returns true when the stored pairing changed, so the
+         * loop ends the session and dials again with it.
+         */
+        fun onConnectionSettings(settings: ConnectionSettings): Boolean = false
     }
 
     private val networkSignal = Channel<Unit>(Channel.CONFLATED)
@@ -84,6 +94,14 @@ class PhoneConnectionLoop(
     @Volatile
     var activeClient: ProtocolClient? = null
         private set
+
+    /**
+     * Set when the Mac said it is going to sleep, cleared by the next session. While it is set, failing to
+     * reach the Mac on the local network is expected: the loop keeps the "asleep" state and its slow
+     * probe instead of reporting a failure and backing off fast.
+     */
+    @Volatile
+    private var macAsleep = false
 
     /** Skips the current backoff (network came back). */
     fun signalNetwork() {
@@ -134,7 +152,8 @@ class PhoneConnectionLoop(
                 credentials.localHost?.let { "$it:${credentials.localPort ?: LocalEndpoint.DEFAULT_PORT}" },
             )
             diagnostics.onConnectAttempt()
-            host.onState(ConnectionState.Connecting, "Connecting")
+            // A probe for a sleeping Mac stays quiet, so the notification doesn't flicker every minute.
+            if (!macAsleep) host.onState(ConnectionState.Connecting, "Connecting")
             var client: ProtocolClient? = null
             var waitingForMac = false
             /** Set when a WAIT should be retried after this delay rather than the normal backoff. */
@@ -163,6 +182,7 @@ class PhoneConnectionLoop(
                         TransportLog.d(TAG, "${path.label} connected; handshaking")
                         client.performHandshake()
                         authenticated = true
+                        macAsleep = false
                         attempt = 0
                         waitingForMac = runSession(client, path, mode)
                     }
@@ -194,14 +214,18 @@ class PhoneConnectionLoop(
                     DisconnectReason.classify(error),
                     "${error.javaClass.simpleName}: ${error.message.orEmpty()}",
                 )
-                host.onState(
-                    ConnectionState.Disconnected(
-                        error.message ?: error.javaClass.simpleName,
-                        DisconnectCauses.fromError(error, mode, wasConnected = authenticated),
-                    ),
-                    "Disconnected - reconnecting",
-                )
+                val cause = DisconnectCauses.fromError(error, mode, wasConnected = authenticated)
+                if (macAsleep && !authenticated && cause == DisconnectCause.MacNotOnNetwork) {
+                    // The Mac said it was going to sleep, so it can't answer: keep waiting for it.
+                    waitingForMac = true
+                } else {
+                    host.onState(
+                        ConnectionState.Disconnected(error.message ?: error.javaClass.simpleName, cause),
+                        "Disconnected - reconnecting",
+                    )
+                }
             } finally {
+                if (authenticated) host.onMacBattery(null)
                 client?.let { TransportHub.detach(it) }
                 if (activeClient === client) activeClient = null
                 runCatching { client?.close() }
@@ -322,7 +346,22 @@ class PhoneConnectionLoop(
                         diagnostics.onSessionEnd(DisconnectReason.MAC_ASLEEP)
                         host.onState(ConnectionState.Disconnected("Mac asleep", DisconnectCause.MacAsleepOrOffline), "Waiting for Mac")
                         macAsleepMode = mode
+                        macAsleep = true
                         return true
+                    }
+                    envelope.hasHostStatus() -> {
+                        val status = envelope.hostStatus
+                        host.onMacBattery(
+                            if (status.batteryPresent) MacBattery(status.batteryPercent.coerceIn(0, 100), status.charging) else null,
+                        )
+                    }
+                    envelope.hasConnectionSettings() -> {
+                        if (host.onConnectionSettings(envelope.connectionSettings)) {
+                            // Acknowledge at once so the Mac can switch paths, then dial again with the new mode.
+                            runCatching { client.send(newEnvelope { setAckOnly(Ack.getDefaultInstance()) }) }
+                            diagnostics.onInfo("connection mode changed on the Mac (${envelope.connectionSettings.mode}); reconnecting")
+                            return false
+                        }
                     }
                     else -> TransportHub.dispatchAwait(envelope)
                 }

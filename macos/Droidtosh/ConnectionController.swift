@@ -64,7 +64,10 @@ final class ConnectionController: ObservableObject {
         didSet {
             guard connectionMode != oldValue else { return }
             UserDefaults.standard.set(connectionMode.rawValue, forKey: "connectionMode")
-            relaySettingsChanged()
+            // Tell the phone first (unless it asked for this mode), so it follows to the new path (§1.6).
+            let fromPhone = applyingPhoneMode
+            if !fromPhone, phoneConnected { sendConnectionSettings() }
+            relaySettingsChanged(waitForPhone: !fromPhone)
         }
     }
     @Published var localPortText: String = UserDefaults.standard.string(forKey: "localPortText")
@@ -135,6 +138,9 @@ final class ConnectionController: ObservableObject {
     private var networkPathObserver: NetworkPathObserver?
     private var relayReconfigureTask: Task<Void, Never>?
     private var hasLaunched = false
+    /// Set while the phone's own mode is being applied, so it isn't sent back.
+    private var applyingPhoneMode = false
+    private let batteryMonitor = MacBatteryMonitor()
 
     func start() {
         let powerObserver = HostPowerObserver(
@@ -148,6 +154,8 @@ final class ConnectionController: ObservableObject {
         }
         pathObserver.start()
         networkPathObserver = pathObserver
+        batteryMonitor.onChange = { [weak self] _ in self?.sendBatteryStatus() }
+        batteryMonitor.start()
     }
 
     func configure(identity: TLSIdentity, macInfo: MacInfo) {
@@ -173,10 +181,52 @@ final class ConnectionController: ObservableObject {
     }
 
     func handle(_ envelope: DSEnvelope) {
-        if case .hello(let hello)? = envelope.payload {
+        switch envelope.payload {
+        case .hello(let hello)?:
             let name = hello.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
             connectedDevice = name.isEmpty ? "Android phone" : name
+        case .connectionSettings(let settings)?:
+            applyPhoneMode(settings.mode)
+        default:
+            break
         }
+    }
+
+    /// The user changed the mode on the phone (§1.6): follow it, unless it needs a relay this Mac lacks.
+    private func applyPhoneMode(_ wire: String) {
+        guard let mode = ConnectionMode(rawValue: wire), mode != connectionMode else { return }
+        if mode.usesRelay && endpointProvider() == nil {
+            DebugLog.log("relay: phone chose \(wire), but no relay is set up here")
+            diagnostics.recordEvent(.state, "Phone chose \(wire); no relay set up on this Mac")
+            return
+        }
+        DebugLog.log("relay: phone changed the connection mode to \(wire)")
+        diagnostics.recordEvent(.state, "Connection mode changed on the phone: \(wire)")
+        applyingPhoneMode = true
+        connectionMode = mode
+        applyingPhoneMode = false
+    }
+
+    /// This Mac's mode and relay, so the phone dials the same way (§1.6).
+    func sendConnectionSettings() {
+        var settings = DSConnectionSettings()
+        settings.mode = connectionMode.rawValue
+        if connectionMode.usesRelay, let relay = endpointProvider(), let fingerprint = pinnedRelayFingerprint {
+            settings.relayHost = relay.host
+            settings.relayPort = UInt32(relay.port)
+            settings.relayFingerprint = fingerprint
+        }
+        send(protocolEnvelope(.connectionSettings(settings)))
+    }
+
+    /// This Mac's battery for the phone's notification (§8.4); nothing on a Mac without one.
+    func sendBatteryStatus() {
+        guard phoneConnected, let reading = batteryMonitor.reading else { return }
+        var status = DSHostStatus()
+        status.batteryPresent = true
+        status.batteryPercent = Int32(reading.percent)
+        status.charging = reading.charging
+        send(protocolEnvelope(.hostStatus(status)))
     }
 
     func markPhoneAuthenticated() {
@@ -346,13 +396,39 @@ final class ConnectionController: ObservableObject {
         onPhoneDisconnected?()
     }
 
-    private func relaySettingsChanged() {
+    /// Rebuilds the transport shortly after a settings edit. With `waitForPhone`, a mode change that
+    /// drops the path the phone is on first waits (up to 3 s) for the phone to acknowledge the new mode,
+    /// or it would never hear of it (§1.6).
+    private func relaySettingsChanged(waitForPhone: Bool = false) {
         onPairingInputsChanged?()
         relayReconfigureTask?.cancel()
         relayReconfigureTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled else { return }
-            self?.applyRelaySettings()
+            guard !Task.isCancelled, let self else { return }
+            if waitForPhone, self.modeChangeDropsSessionPath {
+                let deadline = Date().addingTimeInterval(3)
+                while Date() < deadline, self.phoneConnected, self.settingsAwaitingAck {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+            }
+            self.applyRelaySettings()
+        }
+    }
+
+    /// Whether the current mode no longer offers the path the phone session runs on.
+    private var modeChangeDropsSessionPath: Bool {
+        switch sessionPath {
+        case .local?: return !connectionMode.usesLocal
+        case .relay?: return !connectionMode.usesRelay
+        case nil: return false
+        }
+    }
+
+    private var settingsAwaitingAck: Bool {
+        reliableStream.hasPending { envelope in
+            if case .connectionSettings? = envelope.payload { return true }
+            return false
         }
     }
 

@@ -186,6 +186,8 @@ final class AppModel: ObservableObject {
         notifications.phoneAuthenticated()
         link.phoneAuthenticated()
         connection.sendServerInfo()
+        connection.sendConnectionSettings()
+        connection.sendBatteryStatus()
         calls.reset()
         files.phoneConnected(capabilities: connection.negotiatedCapabilities)
         device.phoneConnected(capabilities: connection.negotiatedCapabilities)

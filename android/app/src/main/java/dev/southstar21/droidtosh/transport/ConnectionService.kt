@@ -24,6 +24,7 @@ import dev.southstar21.droidtosh.data.CredentialStore
 import dev.southstar21.droidtosh.data.PairingCredentials
 import dev.southstar21.droidtosh.diagnostics.Diagnostics
 import dev.southstar21.droidtosh.diagnostics.DisconnectReason
+import dev.southstar21.droidtosh.protocol.v1.ConnectionSettings
 import dev.southstar21.droidtosh.protocol.v1.Hello
 import dev.southstar21.droidtosh.update.Updates
 import dev.southstar21.droidtosh.push.PushTokenStore
@@ -60,6 +61,7 @@ class ConnectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loopJob: Job? = null
     private var stateJob: Job? = null
+    private var modeSyncJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var clipboardManager: ClipboardSyncManager? = null
 
@@ -68,6 +70,17 @@ class ConnectionService : Service() {
 
     @Volatile
     private var lastMacName = ""
+
+    /** The connected Mac's battery, shown in the notification; null while unknown. */
+    @Volatile
+    private var macBattery: MacBattery? = null
+
+    /** The loop's latest state and status, so a battery report can redraw the notification. */
+    @Volatile
+    private var lastState: ConnectionState = ConnectionState.Connecting
+
+    @Volatile
+    private var lastStatusText: String? = null
 
     @Volatile
     private var connection: PhoneConnectionLoop? = null
@@ -124,6 +137,16 @@ class ConnectionService : Service() {
         dev.southstar21.droidtosh.device.PhoneStatus.start(applicationContext, scope)
         dev.southstar21.droidtosh.device.FindPhone.start(applicationContext, scope)
         dev.southstar21.droidtosh.link.Links.start(applicationContext, scope)
+        if (modeSyncJob?.isActive != true) {
+            modeSyncJob = scope.launch {
+                TransportHub.readySession.collect { session ->
+                    if (session == null || !ModeSync.pending(applicationContext)) return@collect
+                    val mode = runCatching { CredentialStore(applicationContext).load() }.getOrNull()?.mode
+                        ?: return@collect
+                    ModeSync.send(applicationContext, mode)
+                }
+            }
+        }
         if (stateJob?.isActive != true) {
             stateJob = scope.launch { state.collect { diagnostics.onState(diagnosticsLabel(it)) } }
         }
@@ -186,7 +209,32 @@ class ConnectionService : Service() {
                         val fingerprint = runCatching { credentialStore.load() }.getOrNull()?.fingerprint
                         ShareTarget.onMacName(applicationContext, fingerprint, state.macName)
                     }
-                    ConnectionNotificationText.forState(state, statusText, lastMacName)?.let(::updateNotification)
+                    lastState = state
+                    lastStatusText = statusText
+                    refreshNotification()
+                }
+                override fun onMacBattery(battery: MacBattery?) {
+                    if (battery == macBattery) return
+                    macBattery = battery
+                    refreshNotification()
+                }
+                override fun onConnectionSettings(settings: ConnectionSettings): Boolean {
+                    // A mode the user picked on the phone wins until the Mac has acknowledged it.
+                    if (ModeSync.pending(applicationContext)) return false
+                    val mode = ConnectionMode.fromWire(settings.mode) ?: return false
+                    val changed = runCatching {
+                        credentialStore.applyMacSettings(
+                            mode,
+                            settings.relayHost,
+                            settings.relayPort,
+                            settings.relayFingerprint.lowercase(),
+                        )
+                    }.getOrDefault(false)
+                    if (changed) {
+                        if (!mode.usesLocal) localDiscovery.stop()
+                        mutablePairingRevision.value += 1
+                    }
+                    return changed
                 }
                 override fun onNotPaired() {
                     ShareTarget.remove(applicationContext)
@@ -300,8 +348,14 @@ class ConnectionService : Service() {
             .build()
     }
 
+    private fun refreshNotification() {
+        // The battery belongs to a live session; it is not shown once the Mac is gone.
+        val battery = macBattery.takeIf { lastState is ConnectionState.Connected }
+        ConnectionNotificationText.forState(lastState, lastStatusText, lastMacName, battery)?.let(::updateNotification)
+    }
+
     private fun updateNotification(content: NotificationContent) {
-        if (destroyed) return
+        if (destroyed || content == notification) return
         notification = content
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(content))
     }
@@ -355,6 +409,11 @@ class ConnectionService : Service() {
         fun repostNotification() {
             instance?.repostConnectionNotification()
         }
+
+        private val mutablePairingRevision = MutableStateFlow(0)
+
+        /** Bumped when the connection loop changed the stored pairing (the Mac's mode, §1.6). */
+        val pairingRevision: StateFlow<Int> = mutablePairingRevision.asStateFlow()
 
         private val mutableState = MutableStateFlow<ConnectionState>(ConnectionState.NotPaired)
         val state: StateFlow<ConnectionState> = mutableState.asStateFlow()
