@@ -130,6 +130,30 @@ class CredentialStore(private val context: Context) {
         return true
     }
 
+    /**
+     * Applies the connection settings the Mac sent (protocol/PROTOCOL-v2.md §1.6): its [mode], and its
+     * relay when it gave a complete one. A mode that needs a relay this pairing has no details for is
+     * ignored. Returns true when the stored pairing changed.
+     */
+    fun applyMacSettings(mode: ConnectionMode, relayHost: String, relayPort: Int, relayFingerprint: String): Boolean {
+        val current = try {
+            load()
+        } catch (e: CredentialsUnavailableException) {
+            null
+        } ?: return false
+        val relayGiven = relayHost.isNotBlank() && relayPort in 1..65535 &&
+            relayFingerprint.length == 64 && relayFingerprint.all { it in '0'..'9' || it in 'a'..'f' }
+        val updated = if (relayGiven) {
+            current.copy(mode = mode, host = relayHost, port = relayPort, relayFingerprint = relayFingerprint)
+        } else {
+            current.copy(mode = mode)
+        }
+        if (mode.usesRelay && !updated.hasRelay) return false
+        if (updated == current) return false
+        save(updated)
+        return true
+    }
+
     fun clear() {
         preferences.edit().clear().apply()
     }

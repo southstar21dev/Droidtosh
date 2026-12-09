@@ -15,6 +15,7 @@ import dev.southstar21.droidtosh.background.BackgroundSettings
 import dev.southstar21.droidtosh.background.OemVendor
 import dev.southstar21.droidtosh.data.CredentialStore
 import dev.southstar21.droidtosh.data.PairingCredentials
+import dev.southstar21.droidtosh.transport.ModeSync
 import dev.southstar21.droidtosh.device.FindPhone
 import dev.southstar21.droidtosh.device.PhoneStatus
 import dev.southstar21.droidtosh.diagnostics.Diagnostics
@@ -37,6 +38,7 @@ import dev.southstar21.droidtosh.update.UpdateState
 import dev.southstar21.droidtosh.update.Updates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,6 +114,10 @@ class AppState(application: Application) : AndroidViewModel(application) {
         LegacyCompanionCleanup.run(application)
         if (paired.value) {
             ConnectionService.start(getApplication())
+        }
+        // The Mac can change the connection mode (protocol/PROTOCOL-v2.md §1.6); show what is stored.
+        viewModelScope.launch(Dispatchers.IO) {
+            ConnectionService.pairingRevision.drop(1).collect { pairingModeState.value = readPairingMode() }
         }
         runCatching { UnifiedPushController.ensureRegistered(application) }
     }
@@ -227,7 +233,10 @@ class AppState(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), ConnectionDetails())
 
     fun refreshPermissions() {
+        val notificationsWereGranted = permissions.value.notifications
         permissions.value = readPermissions()
+        // The service started before the permission was granted, so its notification was never shown.
+        if (!notificationsWereGranted && permissions.value.notifications) ConnectionService.repostNotification()
         // A running service picks up READ_PHONE_STATE granted just now (carrier and cellular bars).
         PhoneStatus.onPermissionsChanged()
         fullScreenAllowedState.value = readFullScreenAllowed()
@@ -316,13 +325,19 @@ class AppState(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { onReady(DiagnosticsSharing.shareLogsIntent(getApplication())) }
     }
 
-    /** Switches how the phone reaches the Mac and restarts the connection with it. */
+    /**
+     * Switches how the phone reaches the Mac and restarts the connection with it. A connected Mac is told
+     * first, so it switches too (protocol/PROTOCOL-v2.md §1.6).
+     */
     fun setConnectionMode(mode: ConnectionMode) {
         val current = pairingModeState.value ?: return
         if (current.mode == mode || (mode.usesRelay && !current.relayAvailable)) return
         viewModelScope.launch(Dispatchers.IO) {
             if (credentialStore.updateMode(mode)) {
                 pairingModeState.value = current.copy(mode = mode)
+                // Without a session (or an answer) the mode goes to the Mac when the phone next connects.
+                ModeSync.setPending(getApplication(), true)
+                ModeSync.send(getApplication(), mode)
                 ConnectionService.restart(getApplication())
             }
         }

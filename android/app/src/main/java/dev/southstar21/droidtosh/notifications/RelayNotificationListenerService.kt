@@ -151,12 +151,15 @@ class RelayNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val notification = sbn.notification
         android.util.Log.d("DroidsyncCalls", "posted pkg=${sbn.packageName} key=${sbn.key} category=${notification.category}")
-        val signal = callClassifier.classify(sbn.packageName, notification)
+        val signal = callClassifier.classify(sbn.packageName, notification, answeredCall = sbn.key in voipActive)
         if (signal != null) {
             Diagnostics.recorder.onNotificationVoip()
             handleVoipCallPosted(sbn.key, signal)
             return
         }
+        // The app turned its call notification into something else (a "missed call" in its place):
+        // the call is over, or the Mac would keep showing it.
+        if (voipCalls.containsKey(sbn.key)) endVoipCall(sbn.key)
         if (sbn.packageName == defaultDialerPackage && CallManager.hasCellularCall()) {
             // The dialer starts its call timer when a call is answered (AOSP Dialer:
             // setUsesChronometer only in the ACTIVE state), the one sign that a call dialled on
@@ -204,37 +207,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
         if (NotificationFilter.isSystemNoise(sbn.packageName)) return
         val wasForwarded = seenKeys.remove(sbn.key)
         truncations.onRemoved(sbn.key)
-        val signal = voipCalls.remove(sbn.key)
-        val startedAtMs = voipStartedAt.remove(sbn.key) ?: 0L
-        if (signal != null) {
-            android.util.Log.d("DroidsyncCalls", "voip call removed key=${sbn.key}")
-            val wasActive = voipActive.remove(sbn.key)
-            if (wasActive) {
-                sendCallState(
-                    callId = voipCallId(sbn.key),
-                    packageName = signal.packageName,
-                    phase = CallPhase.CALL_PHASE_ENDED,
-                    contactName = signal.title,
-                    startedAtMs = startedAtMs,
-                )
-            } else {
-                // Answering on the phone removes the ringing notification and posts an ongoing one,
-                // possibly in that order. Wait briefly so the answered call isn't reported as missed.
-                recentlyRinging[signal.packageName] = signal
-                scope.launch {
-                    kotlinx.coroutines.delay(ANSWER_GRACE_MS)
-                    recentlyRinging.remove(signal.packageName, signal)
-                    if (hasActiveCall(signal.packageName)) return@launch
-                    sendCallState(
-                        callId = voipCallId(sbn.key),
-                        packageName = signal.packageName,
-                        phase = CallPhase.CALL_PHASE_MISSED,
-                        contactName = signal.title,
-                        startedAtMs = startedAtMs,
-                    )
-                }
-            }
-        }
+        endVoipCall(sbn.key)
         if (wasForwarded) {
             TransportHub.send(newEnvelope {
                 setNotificationRemoved(NotificationRemoved.newBuilder().setKey(sbn.key))
@@ -317,6 +290,48 @@ class RelayNotificationListenerService : NotificationListenerService() {
     }
 
     private fun voipCallId(key: String) = "voip:$key"
+
+    /** The call notification [key] went away (or stopped being a call): report the call ended or missed. */
+    private fun endVoipCall(key: String) {
+        val signal = voipCalls.remove(key) ?: return
+        val startedAtMs = voipStartedAt.remove(key) ?: 0L
+        android.util.Log.d("DroidsyncCalls", "voip call removed key=$key")
+        val wasActive = voipActive.remove(key)
+        if (wasActive) {
+            sendCallState(
+                callId = voipCallId(key),
+                packageName = signal.packageName,
+                phase = CallPhase.CALL_PHASE_ENDED,
+                contactName = signal.title,
+                startedAtMs = startedAtMs,
+            )
+            return
+        }
+        // Answering on the phone removes the ringing notification and posts an ongoing one,
+        // possibly in that order. Wait briefly so the answered call isn't reported as missed.
+        recentlyRinging[signal.packageName] = signal
+        scope.launch {
+            kotlinx.coroutines.delay(ANSWER_GRACE_MS)
+            recentlyRinging.remove(signal.packageName, signal)
+            if (hasActiveCall(signal.packageName)) return@launch
+            sendCallState(
+                callId = voipCallId(key),
+                packageName = signal.packageName,
+                phase = CallPhase.CALL_PHASE_MISSED,
+                contactName = signal.title,
+                startedAtMs = startedAtMs,
+            )
+        }
+    }
+
+    /**
+     * Ends calls whose notification is gone without a removal reaching this listener (it was unbound
+     * meanwhile), so a snapshot never brings back a call that is long over.
+     */
+    private fun pruneVoipCalls() {
+        val live = activeNotifications.orEmpty().mapTo(HashSet()) { it.key }
+        voipCalls.keys.filter { it !in live }.forEach(::endVoipCall)
+    }
 
     private fun handleVoipCallPosted(key: String, signal: VoipCallSignal) {
         android.util.Log.d("DroidsyncCalls", "voip call posted key=$key phase=${if (signal.isOngoing) "active" else "ringing"} actions=${signal.actionIndices}")
@@ -510,6 +525,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
     }
 
     private fun sendSnapshot() {
+        runCatching { pruneVoipCalls() }
         val candidates = activeNotifications.orEmpty().asSequence()
             .filter { sbn -> callClassifier.classify(sbn.packageName, sbn.notification) == null }
             .filter { sbn -> filter.shouldForward(sbn.packageName, isGroupSummary(sbn.notification)) }

@@ -134,6 +134,11 @@ public final class ReliableStream {
         }
     }
 
+    /// Whether a reliable envelope matching `match` is still waiting for the peer's acknowledgement.
+    public func hasPending(where match: (DSEnvelope) -> Bool) -> Bool {
+        lock.withLock { outbox.contains { match($0.envelope) } }
+    }
+
     /// A standalone acknowledgement (§4.1), or nil when no ack is owed yet.
     public func standaloneAckIfDue(now: Date = Date()) -> DSEnvelope? {
         lock.withLock {

@@ -145,7 +145,7 @@ struct SetupView: View {
                     }
                     .animation(.easeOut(duration: 0.2), value: relayCheck.text)
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.opacity)
             } else {
                 HStack(alignment: .top, spacing: 10) {
                     TetherView(state: .seeking, size: 22)
@@ -160,7 +160,7 @@ struct SetupView: View {
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.card))
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.opacity)
             }
         }
     }

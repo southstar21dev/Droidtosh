@@ -50,15 +50,13 @@ struct ConnectionView: View {
     @ViewBuilder
     private var mainColumn: some View {
         statusCard
-            .entrance()
         OptionGroup("How the phone connects") {
             ConnectionModePicker(mode: Binding(
                 get: { connection.connectionMode },
                 set: { connection.connectionMode = $0 }
             ))
-            OptionFootnote("The local network works without a relay while the phone is on the same Wi-Fi as this Mac. A new pairing code carries this choice to the phone; after pairing, change it on the phone too.")
+            OptionFootnote("The local network works without a relay while the phone is on the same Wi-Fi as this Mac. The phone follows a change made here while it is connected, and this Mac follows one made on the phone.")
         }
-        .entrance(0.06)
         if connection.connectionMode.usesRelay {
             OptionGroup("Relay") {
                 RelayFields(connection: connection)
@@ -81,8 +79,7 @@ struct ConnectionView: View {
                 }
                 OptionFootnote("Compare the fingerprint with the \"relay fingerprint\" line in the relay's log. Clear it to trust the relay's current certificate again.")
             }
-            .transition(.opacity.combined(with: .move(edge: .top)))
-            .entrance(0.1)
+            .transition(.opacity)
         }
         if connection.connectionMode.usesLocal {
             OptionGroup("Local network") {
@@ -99,8 +96,7 @@ struct ConnectionView: View {
                 }
                 OptionRow("Listener", detail: LocalStatus.text(connection.localState))
             }
-            .transition(.opacity.combined(with: .move(edge: .top)))
-            .entrance(0.12)
+            .transition(.opacity)
         }
     }
 
@@ -186,9 +182,7 @@ struct ConnectionView: View {
                 Text("The phone will need to scan a new pairing code.")
             }
         }
-        .entrance(0.08)
         DiagnosticsSummary(diagnostics: model.diagnostics)
-            .entrance(0.14)
     }
 }
 

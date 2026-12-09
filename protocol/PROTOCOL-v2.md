@@ -76,6 +76,15 @@ Both apps have a connection mode setting:
 - **Phone, no local network:** a phone with no Wi-Fi or Ethernet network does not try local candidates. In `local` mode it does not connect at all and does not run Bonjour discovery or backoff timers until such a network appears, and then resumes at once; in `both` mode it only skips the local candidates and still uses the relay.
 - The Mac's mode at pairing time goes in the QR code and becomes the phone's initial mode; either side can change its own mode later.
 
+### 1.6 Keeping the mode in step
+Each side tells the other when its mode changes, so the two never end up on different paths
+(a phone dialling the LAN while the Mac only parks on the relay would never reach it).
+
+- **Message:** `ConnectionSettings{mode, relay_host, relay_port, relay_fingerprint}`, reliable (§4). `mode` uses the URI values. The Mac fills in the relay fields when it has a relay with a known fingerprint; the phone sends only `mode`.
+- **Mac:** sends it right after `ServerInfo` on every session, and again whenever the user changes the mode. If the new mode drops the path the current session runs on (local to relay, or relay to local), the Mac waits up to 3 s for the phone to acknowledge it before closing that path.
+- **Phone:** on a `mode` that differs from its own, it stores the new mode (and the relay fields, so a local-only pairing can move to the relay), ends the session and dials again with the new mode. A mode that needs a relay the phone has no details for is ignored. When the user changes the mode on the phone, it sends `ConnectionSettings` and waits up to 3 s for the acknowledgement before reconnecting.
+- **Mac, on receipt:** adopts the phone's mode unless it needs a relay the Mac has not set up. It does not echo the message back.
+
 ## 2. Pairing URI
 `droidsync://pair?v=2&did=…&name=…&host=…&port=…&fp=<mac cert sha256>&rfp=<relay cert sha256>&psk=…&room=…&mode=…&lhost=…&lport=…`
 
@@ -212,6 +221,9 @@ The `phone_status{metered}` message from the clipboard feature is unrelated and 
 - `background_reason` (`BackgroundReason`, field 15): the top open item, in this order: `BATTERY_OPTIMIZED` (not exempt from battery optimization) then `VENDOR_BATTERY` (an OEM battery manager that is likely to kill the app and that the user has not dealt with yet). `UNSPECIFIED` when not restricted. Missing notification permissions are not part of this flag: they do not stop the connection, and the phone shows them on its own.
 
 Both are plain proto3 fields, so this is backward compatible and needs no new capability: an older phone never sends them (the Mac reads that as "nothing known"), and an older Mac ignores them. A change of `background_restricted` is sent within 1 s like the other flags, and it is part of the heartbeat. The Mac shows "Your phone may disconnect when idle. Fix it on the phone: Droidtosh > Connection > Background" while it is true.
+
+### 8.4 Mac battery
+The Mac reports its own battery to the phone in `HostStatus{battery_present, battery_percent, charging}` (`sleeping` false), unreliable, latest wins: once after `ServerInfo` on every session, and when the percentage or charging state changes. A Mac without a battery sends nothing. The phone shows it in its ongoing connection notification. Older peers ignore the fields.
 
 ## 9. Find my phone (`find` capability)
 - **Request:** the Mac sends `FindPhoneRequest{request_id, action}`. It is reliable (§4), so it is retransmitted after a reconnect within the outbox TTL.

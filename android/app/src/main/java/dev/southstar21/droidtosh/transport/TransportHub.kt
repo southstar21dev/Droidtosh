@@ -44,6 +44,9 @@ object TransportHub {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val outbound = Channel<Envelope>(capacity = 256)
+
+    private const val WRITE_GRACE_MS = 250L
+    private const val ACK_POLL_MS = 100L
     private var writerJob: Job? = null
 
     @Volatile
@@ -165,6 +168,21 @@ object TransportHub {
         if (client == null) return holdWhileDisconnected(envelope)
         if (required != null && required !in mutableCapabilities.value) return false
         return outbound.trySend(envelope).isSuccess
+    }
+
+    /**
+     * Sends [envelope] (a reliable payload) on the current session and waits up to [timeoutMs] for the
+     * Mac to acknowledge it. Returns false when there is no session or no acknowledgement came in time.
+     */
+    suspend fun sendAndAwaitAck(envelope: Envelope, timeoutMs: Long): Boolean {
+        if (client == null || !send(envelope)) return false
+        val stream = reliable ?: return false
+        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            // Give the writer a moment to stamp it; until then it is in neither the outbox nor acked.
+            kotlinx.coroutines.delay(WRITE_GRACE_MS)
+            while (stream.hasUnacked(envelope.payloadCase)) kotlinx.coroutines.delay(ACK_POLL_MS)
+            true
+        } ?: false
     }
 
     /** Like [send], but waits for queue space instead of dropping, for multi-envelope transfers. */

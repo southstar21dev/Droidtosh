@@ -113,6 +113,14 @@ final class AppModel: ObservableObject {
         }
         notifications.refreshNotificationStatus()
         connection.start()
+        updates.onUpdateFound = { [weak self] offer in
+            self?.notificationPresenter.postLocal(
+                title: "Droidtosh \(offer.version) is available",
+                body: "Install it now, or later from the menu bar.",
+                identifier: "update:\(offer.version)",
+                categoryIdentifier: "update.available"
+            )
+        }
         updates.start()
         Task.detached(priority: .userInitiated) { [self] in
             let macIdentity = MacIdentity.current()
@@ -161,6 +169,10 @@ final class AppModel: ObservableObject {
     }
 
     private func handleNotificationResponse(key: String, identifier: String, replyText: String?, isDismiss: Bool) {
+        if key.hasPrefix("update:") {
+            if identifier == "update.install" { updates.install() }
+            return
+        }
         if identifier.hasPrefix("call.") {
             calls.performCallAction(identifier)
         } else if key.hasPrefix("device:") {
@@ -186,6 +198,8 @@ final class AppModel: ObservableObject {
         notifications.phoneAuthenticated()
         link.phoneAuthenticated()
         connection.sendServerInfo()
+        connection.sendConnectionSettings()
+        connection.sendBatteryStatus()
         calls.reset()
         files.phoneConnected(capabilities: connection.negotiatedCapabilities)
         device.phoneConnected(capabilities: connection.negotiatedCapabilities)

@@ -108,6 +108,7 @@ object Updates {
             )
             return
         }
+        UpdateNotification.cancel(app)
         work = scope.launch {
             val available = UpdateState.Available(update.version, update.build)
             val apk = File(File(app.cacheDir, "updates"), APK_NAME)
@@ -158,6 +159,8 @@ object Updates {
                 .check(installedVersion, mutableBeta.value)
             preferences(app).edit().putLong(LAST_CHECK_KEY, System.currentTimeMillis()).apply()
             candidate = found
+            // A check in the background has no screen to show its result, so it posts a notification.
+            if (found != null && automatic) UpdateNotification.announce(app, found.version)
             if (found == null) UpdateState.UpToDate else UpdateState.Available(found.version, found.build)
         } catch (error: Exception) {
             // Keep offering an update an earlier check found.

@@ -262,6 +262,14 @@ public nonisolated struct DSEnvelope: @unchecked Sendable {
     set {_uniqueStorage()._payload = .hostStatus(newValue)}
   }
 
+  public var connectionSettings: DSConnectionSettings {
+    get {
+      if case .connectionSettings(let v)? = _storage._payload {return v}
+      return DSConnectionSettings()
+    }
+    set {_uniqueStorage()._payload = .connectionSettings(newValue)}
+  }
+
   public var clipboardText: DSClipboardText {
     get {
       if case .clipboardText(let v)? = _storage._payload {return v}
@@ -466,6 +474,7 @@ public nonisolated struct DSEnvelope: @unchecked Sendable {
     case relayStatus(DSRelayStatus)
     case serverInfo(DSServerInfo)
     case hostStatus(DSHostStatus)
+    case connectionSettings(DSConnectionSettings)
     case clipboardText(DSClipboardText)
     case clipboardBlobStart(DSClipboardBlobStart)
     case clipboardBlobChunk(DSClipboardBlobChunk)
@@ -638,12 +647,44 @@ public nonisolated struct DSProtocolError: Sendable {
   public init() {}
 }
 
+/// Mac -> phone: the Mac is going to sleep, or its battery changed (PROTOCOL-v2.md section 8.4).
 public nonisolated struct DSHostStatus: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var sleeping: Bool = false
+
+  /// false on a Mac without a battery, or when it can't be read
+  public var batteryPresent: Bool = false
+
+  /// 0-100, valid when battery_present
+  public var batteryPercent: Int32 = 0
+
+  /// plugged in and charging, or full on power
+  public var charging: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Either side -> the other: the connection mode changed, so both keep the same one
+/// (PROTOCOL-v2.md section 1.6). Also sent by the Mac at the start of every session.
+public nonisolated struct DSConnectionSettings: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "relay", "local" or "both", as in the pairing URI
+  public var mode: String = String()
+
+  /// The relay to use, sent by the Mac when it has one; empty from the phone.
+  public var relayHost: String = String()
+
+  public var relayPort: UInt32 = 0
+
+  public var relayFingerprint: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -656,7 +697,7 @@ fileprivate nonisolated let _protobuf_package = "droidsync.v1"
 
 nonisolated extension DSEnvelope: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Envelope"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}protocol_version\0\u{3}message_id\0\u{3}sent_at_ms\0\u{1}seq\0\u{1}ack\0\u{4}\u{5}auth_challenge\0\u{3}auth_response\0\u{3}auth_ok\0\u{1}hello\0\u{1}ping\0\u{1}pong\0\u{1}error\0\u{1}resume\0\u{3}ack_only\0\u{4}\u{2}notification_posted\0\u{3}notification_updated\0\u{3}notification_removed\0\u{3}notification_action\0\u{3}notification_dismiss\0\u{3}action_result\0\u{3}snapshot_request\0\u{3}snapshot_reply\0\u{3}apps_list_request\0\u{3}apps_list\0\u{3}app_icon\0\u{3}mute_list_set\0\u{4}\u{9}call_state\0\u{3}call_action\0\u{3}dial_request\0\u{3}calllog_request\0\u{3}calllog_page\0\u{3}open_app_request\0\u{3}relay_status\0\u{3}server_info\0\u{3}host_status\0\u{4}\u{2}clipboard_text\0\u{3}clipboard_blob_start\0\u{3}clipboard_blob_chunk\0\u{3}clipboard_blob_end\0\u{3}phone_status\0\u{4}\u{6}file_offer\0\u{3}file_accept\0\u{3}file_reject\0\u{3}file_chunk\0\u{3}file_progress\0\u{3}file_end\0\u{3}file_complete\0\u{3}file_cancel\0\u{4}\u{d}device_status\0\u{3}find_phone_request\0\u{3}find_phone_state\0\u{4}\u{8}open_url\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}protocol_version\0\u{3}message_id\0\u{3}sent_at_ms\0\u{1}seq\0\u{1}ack\0\u{4}\u{5}auth_challenge\0\u{3}auth_response\0\u{3}auth_ok\0\u{1}hello\0\u{1}ping\0\u{1}pong\0\u{1}error\0\u{1}resume\0\u{3}ack_only\0\u{4}\u{2}notification_posted\0\u{3}notification_updated\0\u{3}notification_removed\0\u{3}notification_action\0\u{3}notification_dismiss\0\u{3}action_result\0\u{3}snapshot_request\0\u{3}snapshot_reply\0\u{3}apps_list_request\0\u{3}apps_list\0\u{3}app_icon\0\u{3}mute_list_set\0\u{4}\u{9}call_state\0\u{3}call_action\0\u{3}dial_request\0\u{3}calllog_request\0\u{3}calllog_page\0\u{3}open_app_request\0\u{3}relay_status\0\u{3}server_info\0\u{3}host_status\0\u{3}connection_settings\0\u{3}clipboard_text\0\u{3}clipboard_blob_start\0\u{3}clipboard_blob_chunk\0\u{3}clipboard_blob_end\0\u{3}phone_status\0\u{4}\u{6}file_offer\0\u{3}file_accept\0\u{3}file_reject\0\u{3}file_chunk\0\u{3}file_progress\0\u{3}file_end\0\u{3}file_complete\0\u{3}file_cancel\0\u{4}\u{d}device_status\0\u{3}find_phone_request\0\u{3}find_phone_state\0\u{4}\u{8}open_url\0")
 
   fileprivate class _StorageClass {
     var _protocolVersion: UInt32 = 0
@@ -1094,6 +1135,19 @@ nonisolated extension DSEnvelope: SwiftProtobuf.Message, SwiftProtobuf._MessageI
             _storage._payload = .hostStatus(v)
           }
         }()
+        case 49: try {
+          var v: DSConnectionSettings?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .connectionSettings(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .connectionSettings(v)
+          }
+        }()
         case 50: try {
           var v: DSClipboardText?
           var hadOneofValue = false
@@ -1462,6 +1516,10 @@ nonisolated extension DSEnvelope: SwiftProtobuf.Message, SwiftProtobuf._MessageI
       case .hostStatus?: try {
         guard case .hostStatus(let v)? = _storage._payload else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 48)
+      }()
+      case .connectionSettings?: try {
+        guard case .connectionSettings(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 49)
       }()
       case .clipboardText?: try {
         guard case .clipboardText(let v)? = _storage._payload else { preconditionFailure() }
@@ -1893,7 +1951,7 @@ nonisolated extension DSProtocolError: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension DSHostStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HostStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sleeping\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sleeping\0\u{3}battery_present\0\u{3}battery_percent\0\u{1}charging\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1902,6 +1960,9 @@ nonisolated extension DSHostStatus: SwiftProtobuf.Message, SwiftProtobuf._Messag
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self.sleeping) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.batteryPresent) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.batteryPercent) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.charging) }()
       default: break
       }
     }
@@ -1911,11 +1972,68 @@ nonisolated extension DSHostStatus: SwiftProtobuf.Message, SwiftProtobuf._Messag
     if self.sleeping != false {
       try visitor.visitSingularBoolField(value: self.sleeping, fieldNumber: 1)
     }
+    if self.batteryPresent != false {
+      try visitor.visitSingularBoolField(value: self.batteryPresent, fieldNumber: 2)
+    }
+    if self.batteryPercent != 0 {
+      try visitor.visitSingularInt32Field(value: self.batteryPercent, fieldNumber: 3)
+    }
+    if self.charging != false {
+      try visitor.visitSingularBoolField(value: self.charging, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: DSHostStatus, rhs: DSHostStatus) -> Bool {
     if lhs.sleeping != rhs.sleeping {return false}
+    if lhs.batteryPresent != rhs.batteryPresent {return false}
+    if lhs.batteryPercent != rhs.batteryPercent {return false}
+    if lhs.charging != rhs.charging {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension DSConnectionSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ConnectionSettings"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}mode\0\u{3}relay_host\0\u{3}relay_port\0\u{3}relay_fingerprint\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.mode) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.relayHost) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.relayPort) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.relayFingerprint) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.mode.isEmpty {
+      try visitor.visitSingularStringField(value: self.mode, fieldNumber: 1)
+    }
+    if !self.relayHost.isEmpty {
+      try visitor.visitSingularStringField(value: self.relayHost, fieldNumber: 2)
+    }
+    if self.relayPort != 0 {
+      try visitor.visitSingularUInt32Field(value: self.relayPort, fieldNumber: 3)
+    }
+    if !self.relayFingerprint.isEmpty {
+      try visitor.visitSingularStringField(value: self.relayFingerprint, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: DSConnectionSettings, rhs: DSConnectionSettings) -> Bool {
+    if lhs.mode != rhs.mode {return false}
+    if lhs.relayHost != rhs.relayHost {return false}
+    if lhs.relayPort != rhs.relayPort {return false}
+    if lhs.relayFingerprint != rhs.relayFingerprint {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

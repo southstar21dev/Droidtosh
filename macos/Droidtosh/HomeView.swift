@@ -23,9 +23,7 @@ struct HomeView: View {
                         PhoneCard(model: model)
                     }
                 }
-                .entrance()
                 syncSection
-                    .entrance(0.07)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 12) {
                         RecentCallsCard(model: model)
@@ -37,7 +35,6 @@ struct HomeView: View {
                         RecentTransfersCard(model: model)
                     }
                 }
-                .entrance(0.14)
             }
             .padding(20)
             .frame(maxWidth: 1100)

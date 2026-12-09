@@ -27,6 +27,35 @@ class ConnectionNotificationTextTest {
         assertEquals("Relay unreachable", title(DisconnectCause.RelayUnreachable))
         assertEquals("No Wi-Fi", title(DisconnectCause.NoWifiLocal))
         assertEquals("Pairing expired", title(DisconnectCause.PairingExpired))
+        assertEquals("Mac not found", title(DisconnectCause.MacNotOnNetwork))
+    }
+
+    @Test
+    fun connectedNamesTheMacAndThePath() {
+        assertEquals(
+            NotificationContent("Connected", "Via relay"),
+            ConnectionNotificationText.forState(ConnectionState.Connected("Pixel"), "Connected"),
+        )
+        assertEquals(
+            NotificationContent("Connected to MacBook Pro", "Via local network"),
+            ConnectionNotificationText.forState(
+                ConnectionState.Connected("Pixel", macName = "MacBook Pro", path = SessionPath.LOCAL),
+                "Connected to MacBook Pro via local network",
+            ),
+        )
+    }
+
+    @Test
+    fun connectedShowsTheMacBattery() {
+        val state = ConnectionState.Connected("Pixel", macName = "MacBook Pro")
+        assertEquals(
+            NotificationContent("Connected to MacBook Pro", "Battery 74% (relay)"),
+            ConnectionNotificationText.forState(state, null, macBattery = MacBattery(74, charging = false)),
+        )
+        assertEquals(
+            "Battery 100%, charging (relay)",
+            ConnectionNotificationText.forState(state, null, macBattery = MacBattery(100, charging = true))!!.text,
+        )
     }
 
     @Test
@@ -34,10 +63,6 @@ class ConnectionNotificationTextTest {
         assertEquals(
             NotificationContent("Droidtosh", "Connecting"),
             ConnectionNotificationText.forState(ConnectionState.Connecting, "Connecting"),
-        )
-        assertEquals(
-            NotificationContent("Droidtosh", "Connected via relay"),
-            ConnectionNotificationText.forState(ConnectionState.Connected("Pixel"), "Connected via relay"),
         )
         assertEquals(
             NotificationContent("Droidtosh", "Disconnected - reconnecting"),

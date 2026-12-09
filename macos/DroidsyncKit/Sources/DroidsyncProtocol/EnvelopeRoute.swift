@@ -19,7 +19,7 @@ public enum EnvelopeRoute {
     /// purpose: a new payload case doesn't compile until it is routed or explicitly ignored.
     public static func features(for payload: DSEnvelope.OneOf_Payload) -> [PhoneFeature] {
         switch payload {
-        case .hello:
+        case .hello, .connectionSettings:
             return [.connection]
         case .relayStatus, .notificationPosted, .notificationUpdated, .notificationRemoved,
              .appsList, .appIcon, .actionResult:

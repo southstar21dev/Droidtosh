@@ -270,6 +270,9 @@
     <!-- Over-the-air updates -->
     <string name="settings_group_updates">Updates</string>
     <string name="update_check">Check for updates</string>
+    <string name="update_channel">Updates</string>
+    <string name="update_notification_title">Droidtosh %1$s is available</string>
+    <string name="update_notification_text">Tap to see what\'s new and install it</string>
     <string name="update_status_idle">Version %1$s</string>
     <string name="update_status_checking">Checking…</string>
     <string name="update_status_up_to_date">Up to date, version %1$s</string>
