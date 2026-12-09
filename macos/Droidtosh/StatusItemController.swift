@@ -15,6 +15,7 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var deviceObserver: AnyCancellable?
+    private var updatesObserver: AnyCancellable?
 
     init(model: AppModel) {
         self.model = model
@@ -33,17 +34,40 @@ final class StatusItemController: NSObject, NSWindowDelegate, NSDraggingDestinat
         deviceObserver = model.device.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.updateButton() }
         }
+        // A dot on the icon while an update is waiting to be installed.
+        updatesObserver = model.updates.$state.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.updateButton() }
+        }
         updateButton()
     }
 
     private func updateButton() {
         guard let button = statusItem.button else { return }
-        let image = NSImage(named: "MenuBarIcon")
+        let updateWaiting = model.updates.offer != nil
+        let image = NSImage(named: "MenuBarIcon").map { updateWaiting ? Self.badged($0) : $0 }
         image?.isTemplate = true
-        image?.accessibilityDescription = "Droidtosh"
+        image?.accessibilityDescription = updateWaiting ? "Droidtosh, update available" : "Droidtosh"
         button.image = image
+        button.toolTip = updateWaiting ? "Droidtosh: an update is ready to install" : nil
         button.font = .monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
         button.title = model.device.menuBarBatteryText.map { " \($0)" } ?? ""
+    }
+
+    /// The menu bar icon with a small dot at its top right, cut out from the icon so it reads at
+    /// menu bar size. Still a template image, so it follows the menu bar's colour.
+    private static func badged(_ icon: NSImage) -> NSImage {
+        let size = icon.size
+        return NSImage(size: size, flipped: false) { rect in
+            icon.draw(in: rect)
+            let diameter = max(5, size.height * 0.36)
+            let dot = NSRect(x: rect.maxX - diameter, y: rect.maxY - diameter, width: diameter, height: diameter)
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
     }
 
     @objc private func togglePopover(_ sender: Any?) {

@@ -96,6 +96,8 @@ fun MainShell(
     state: AppState,
     requestedDestination: Destination?,
     onDestinationHandled: () -> Unit,
+    requestedPage: Page? = null,
+    onPageHandled: () -> Unit = {},
 ) {
     val connection by state.connectionState.collectAsStateWithLifecycle()
     val details by state.connectionDetails.collectAsStateWithLifecycle()
@@ -165,6 +167,12 @@ fun MainShell(
             destination = requestedDestination
             page = null
             onDestinationHandled()
+        }
+    }
+    LaunchedEffect(requestedPage) {
+        if (requestedPage != null) {
+            page = requestedPage
+            onPageHandled()
         }
     }
 

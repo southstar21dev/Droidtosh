@@ -38,6 +38,8 @@ final class UpdatesController: ObservableObject {
     }
 
     private var timer: Timer?
+    /// Tells the user about an update a check found; set by `AppModel`.
+    var onUpdateFound: ((AppUpdates.Offer) -> Void)?
     private var checkTask: Task<Void, Never>?
     private var installTask: Task<Void, Never>?
 
@@ -74,13 +76,25 @@ final class UpdatesController: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 self.lastChecked = Date()
                 self.state = offer.map { .available($0) } ?? .upToDate
-                if let offer { DebugLog.log("updates: \(offer.version) (\(offer.build)) available") }
+                if let offer {
+                    DebugLog.log("updates: \(offer.version) (\(offer.build)) available")
+                    self.announce(offer)
+                }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 DebugLog.log("updates: check failed: \(error)")
                 if !quietly || self.offer == nil { self.state = .failed(Self.describe(error)) }
             }
         }
+    }
+
+    /// Posts one notification per version, so a check every 6 hours doesn't repeat it.
+    private func announce(_ offer: AppUpdates.Offer) {
+        let key = "updates-notified-version"
+        let version = String(describing: offer.version)
+        guard UserDefaults.standard.string(forKey: key) != version else { return }
+        UserDefaults.standard.set(version, forKey: key)
+        onUpdateFound?(offer)
     }
 
     func install() {

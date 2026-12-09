@@ -22,6 +22,12 @@ final class NotificationPresenter: NSObject, NotificationPresenting, UNUserNotif
             intentIdentifiers: [],
             options: []
         )
+        categoriesByID["update.available"] = UNNotificationCategory(
+            identifier: "update.available",
+            actions: [UNNotificationAction(identifier: "update.install", title: "Install", options: [])],
+            intentIdentifiers: [],
+            options: []
+        )
         center.setNotificationCategories(Set(categoriesByID.values))
         center.requestAuthorization(options: [.alert, .sound]) { [weak self] _, _ in
             DispatchQueue.main.async {

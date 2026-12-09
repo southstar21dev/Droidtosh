@@ -25,10 +25,16 @@ class MainActivity : ComponentActivity() {
     /** A tab another surface asked for (a transfer notification, the share sheet). */
     private val requestedDestination = mutableStateOf<Destination?>(null)
 
+    /** A page another surface asked for (the update notification opens Settings). */
+    private val requestedPage = mutableStateOf<Page?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) requestedDestination.value = destinationFrom(intent)
+        if (savedInstanceState == null) {
+            requestedDestination.value = destinationFrom(intent)
+            requestedPage.value = pageFrom(intent)
+        }
         val state: AppState by viewModels()
         Updates.start(this)
         setContent {
@@ -53,6 +59,8 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             requestedDestination = requestedDestination.value,
                             onDestinationHandled = { requestedDestination.value = null },
+                            requestedPage = requestedPage.value,
+                            onPageHandled = { requestedPage.value = null },
                         )
                     }
                 }
@@ -63,6 +71,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         destinationFrom(intent)?.let { requestedDestination.value = it }
+        pageFrom(intent)?.let { requestedPage.value = it }
     }
 
     override fun onStart() {
@@ -79,6 +88,16 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_DESTINATION = "${BuildConfig.APPLICATION_ID}.extra.DESTINATION"
+        private const val EXTRA_PAGE = "${BuildConfig.APPLICATION_ID}.extra.PAGE"
+
+        /** Opens the app on [page] over the tabs. */
+        fun intent(context: Context, page: Page): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_PAGE, page.name)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+        private fun pageFrom(intent: Intent?): Page? =
+            intent?.getStringExtra(EXTRA_PAGE)?.let { name -> Page.entries.firstOrNull { it.name == name } }
 
         /** Opens the app on [destination] (or brings it forward and switches to it). */
         fun intent(context: Context, destination: Destination): Intent =
