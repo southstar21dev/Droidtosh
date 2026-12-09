@@ -145,22 +145,6 @@ extension ButtonStyle where Self == InkLinkButtonStyle {
 
 // MARK: Motion
 
-private struct EntranceModifier: ViewModifier {
-    let delay: Double
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown || reduceMotion ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 10)
-            .onAppear {
-                guard !shown else { return }
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.85).delay(delay)) { shown = true }
-            }
-    }
-}
-
 private struct HoverLiftModifier: ViewModifier {
     let cornerRadius: CGFloat
     @State private var hovering = false
@@ -176,11 +160,6 @@ private struct HoverLiftModifier: ViewModifier {
 }
 
 extension View {
-    /// Rises into place when it first appears; staggered by `delay`.
-    func entrance(_ delay: Double = 0) -> some View {
-        modifier(EntranceModifier(delay: delay))
-    }
-
     /// A soft shadow and a one-point lift on hover.
     func hoverLift(cornerRadius: CGFloat = 12) -> some View {
         modifier(HoverLiftModifier(cornerRadius: cornerRadius))
