@@ -15,6 +15,9 @@ final class CallCoordinator {
     private var send: ((DSEnvelope) -> Void)?
     private var ringtone: NSSound?
     private var ringTimer: Timer?
+    /// Clears a VoIP call that has rung far longer than any real call; see `scheduleStaleRingCheck`.
+    private var staleRingTimer: Timer?
+    static let staleRingInterval: TimeInterval = 120
 
     private(set) var activeCall: CallSnapshot?
     var onActiveCallChanged: ((CallSnapshot?) -> Void)?
@@ -93,6 +96,8 @@ final class CallCoordinator {
         onActiveCallChanged?(snapshot)
         guard let snapshot else {
             stopRingtone()
+            staleRingTimer?.invalidate()
+            staleRingTimer = nil
             suppressedRingCallID = nil
             return
         }
@@ -103,6 +108,31 @@ final class CallCoordinator {
             startRingtone(for: snapshot.id)
         } else {
             stopRingtone()
+        }
+        scheduleStaleRingCheck(snapshot)
+    }
+
+    /// Calling apps give up ringing within a minute or so. A VoIP call still "ringing" after two
+    /// minutes means its end never reached this Mac (a notification the phone couldn't tell apart
+    /// from a call, a dropped update), so the panel is taken down rather than left up for good.
+    private func scheduleStaleRingCheck(_ snapshot: CallSnapshot) {
+        staleRingTimer?.invalidate()
+        staleRingTimer = nil
+        guard snapshot.isVoIP, snapshot.phase == .ringing else { return }
+        let callID = snapshot.id
+        staleRingTimer = Timer.scheduledTimer(withTimeInterval: Self.staleRingInterval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let call = self.center.activeCall, call.id == callID, call.phase == .ringing else { return }
+                DebugLog.log("call: ringing for over \(Int(Self.staleRingInterval)) s, clearing id=\(callID)")
+                var missed = DSCallState()
+                missed.callID = callID
+                missed.kind = call.kind
+                missed.packageName = call.packageName
+                missed.direction = call.direction
+                missed.phase = .missed
+                missed.contactName = call.contactName
+                self.center.apply(missed)
+            }
         }
     }
 

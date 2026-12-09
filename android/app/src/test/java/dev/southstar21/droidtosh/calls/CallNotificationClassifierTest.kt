@@ -93,6 +93,39 @@ class CallNotificationClassifierTest {
     }
 
     @Test
+    fun ignoresMissedCallInCallCategory() {
+        // Instagram-style: a call-category notification left behind by a call that was not answered.
+        val notification = Notification.Builder(context, "calls")
+            .setContentTitle("Alice")
+            .setContentText("Missed audio call")
+            .setCategory(Notification.CATEGORY_CALL)
+            .addAction(action("Call back"))
+            .addAction(action("Dismiss"))
+            .build()
+        assertNull(classifier.classify("com.instagram.android", notification))
+    }
+
+    @Test
+    fun ignoresBareCallCategoryNotification() {
+        val notification = Notification.Builder(context, "calls")
+            .setContentTitle("Group chat")
+            .setContentText("Alice started an audio call")
+            .setCategory(Notification.CATEGORY_CALL)
+            .build()
+        assertNull(classifier.classify("com.instagram.android", notification))
+    }
+
+    @Test
+    fun classifiesCallStyleIncomingWithoutRecognisedActions() {
+        val notification = Notification.Builder(context, "calls")
+            .setContentTitle("Alice")
+            .setCategory(Notification.CATEGORY_CALL)
+            .addExtras(android.os.Bundle().apply { putInt("android.callType", 1) })
+            .build()
+        assertNotNull(classifier.classify("com.instagram.android", notification))
+    }
+
+    @Test
     fun classifiesOngoingCategoryCall() {
         val notification = Notification.Builder(context, "calls")
             .setContentTitle("Alice")
@@ -181,7 +214,7 @@ class CallNotificationClassifierTest {
             .setContentTitle("Alice")
             .setCategory(Notification.CATEGORY_CALL)
             .build()
-        val signal = classifier.classify("com.example.voip", notification)
+        val signal = classifier.classify("com.example.voip", notification, answeredCall = true)
         assertNotNull(signal)
         assertEquals(
             CallPhase.CALL_PHASE_ACTIVE,
@@ -194,6 +227,10 @@ class CallNotificationClassifierTest {
         val notification = Notification.Builder(context, "calls")
             .setContentTitle("Alice")
             .setCategory(Notification.CATEGORY_CALL)
+            .setFullScreenIntent(
+                PendingIntent.getBroadcast(context, 2, Intent(), PendingIntent.FLAG_IMMUTABLE),
+                true,
+            )
             .build()
         val signal = classifier.classify("com.example.voip", notification)
         assertNotNull(signal)
