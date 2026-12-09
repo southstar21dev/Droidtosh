@@ -143,7 +143,10 @@
         <activity
             android:name=".clipboard.SendClipboardActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Droidtosh.Translucent" />
 
         <provider
             android:name=".clipboard.ClipboardImageProvider"

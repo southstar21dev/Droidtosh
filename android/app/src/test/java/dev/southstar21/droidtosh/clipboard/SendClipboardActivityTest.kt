@@ -3,6 +3,9 @@ package dev.southstar21.droidtosh.clipboard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Looper
+import java.time.Duration
+import org.robolectric.Shadows.shadowOf
 import androidx.test.core.app.ApplicationProvider
 import dev.southstar21.droidtosh.protocol.v1.Envelope
 import dev.southstar21.droidtosh.transport.FakeDuplexStream
@@ -34,8 +37,10 @@ class SendClipboardActivityTest {
             val activity = Robolectric.buildActivity(SendClipboardActivity::class.java).create().get()
 
             activity.onWindowFocusChanged(true)
+            assertFalse("the card stays up while it animates", activity.isFinishing)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(SendClipboardActivity.TOTAL_MS + 100))
 
-            assertTrue("activity should finish after dispatching", activity.isFinishing)
+            assertTrue("activity should finish after its animation", activity.isFinishing)
             val envelope = awaitEnvelope(stream) { it.hasClipboardText() }
             assertEquals("focused send", envelope.clipboardText.text)
         } finally {
