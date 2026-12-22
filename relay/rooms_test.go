@@ -325,6 +325,50 @@ func TestMacParkPushesAtMostOncePerInterval(t *testing.T) {
 	}
 }
 
+func TestHeldBackPushGoesOutWhileTheMacIsStillParked(t *testing.T) {
+	pushes := make(chan string, 4)
+	r := NewRegistry(func(_, token string) { pushes <- token })
+	r.PushInterval = 100 * time.Millisecond
+	r.RegisterToken("room", "tok")
+	first, _ := pipePair(t)
+	r.ParkMac("room", first)
+	<-pushes
+	second, _ := pipePair(t)
+	third, _ := pipePair(t)
+	r.ParkMac("room", second)
+	r.ParkMac("room", third)
+	select {
+	case token := <-pushes:
+		if token != "tok" {
+			t.Fatalf("pushed to %q", token)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected the held back push")
+	}
+	select {
+	case <-pushes:
+		t.Fatal("only the mac still parked gets a push")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestHeldBackPushIsDroppedOnceTheMacLeft(t *testing.T) {
+	pushes := make(chan string, 4)
+	r := NewRegistry(func(_, token string) { pushes <- token })
+	r.PushInterval = 50 * time.Millisecond
+	r.RegisterToken("room", "tok")
+	first, _ := pipePair(t)
+	r.ParkMac("room", first)
+	<-pushes
+	second, _ := pipePair(t)
+	r.UnparkMac("room", r.ParkMac("room", second))
+	select {
+	case <-pushes:
+		t.Fatal("unexpected push")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
 func TestMacParkSkipsPushWhenPhoneIsWaiting(t *testing.T) {
 	pushes := 0
 	r := NewRegistry(func(string, string) { pushes++ })
