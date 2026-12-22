@@ -103,6 +103,8 @@ final class UpdatesController: ObservableObject {
             state = .failed("This build isn't signed, so updates can't be verified")
             return
         }
+        // A check still running would put its result over the progress.
+        checkTask?.cancel()
         state = .downloading(offer)
         installTask = Task { [weak self] in
             do {
