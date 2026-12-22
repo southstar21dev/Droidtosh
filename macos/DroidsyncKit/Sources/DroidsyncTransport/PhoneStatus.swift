@@ -132,10 +132,6 @@ public enum PhoneStatusDisplay {
     public static let backgroundTitle = "Your phone may disconnect when idle"
     public static let backgroundDetail = "Fix it on the phone: Droidtosh > Connection > Background"
 
-    public static func isLowBattery(_ status: DSDeviceStatus) -> Bool {
-        !status.charging && status.batteryPercent >= 0 && status.batteryPercent <= 20
-    }
-
     public static func chargeSourceLabel(_ status: DSDeviceStatus) -> String? {
         switch status.chargeSource {
         case .ac: return "Charger"

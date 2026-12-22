@@ -12,8 +12,6 @@ data class SemVer(
     val patch: Int,
     val preRelease: List<String> = emptyList(),
 ) : Comparable<SemVer> {
-    val isPreRelease: Boolean get() = preRelease.isNotEmpty()
-
     override fun compareTo(other: SemVer): Int {
         compareValuesBy(this, other, SemVer::major, SemVer::minor, SemVer::patch).let { if (it != 0) return it }
         if (preRelease.isEmpty() || other.preRelease.isEmpty()) {

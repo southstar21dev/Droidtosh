@@ -447,7 +447,4 @@ private class MemoryRefusalStore : RelayTokenRefusals.Store {
     override fun put(key: String, value: String) {
         values[key] = value
     }
-    override fun remove(key: String) {
-        values.remove(key)
-    }
 }

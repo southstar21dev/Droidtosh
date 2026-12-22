@@ -23,10 +23,4 @@ final class MuteListStoreTests: XCTestCase {
         store.setMuted("com.spammy", false)
         XCTAssertTrue(store.mutedPackages.isEmpty)
     }
-
-    func testSetAll() {
-        let store = MuteListStore(defaults: defaults, key: "muted")
-        store.setAll(["b", "a"])
-        XCTAssertEqual(store.mutedPackages, ["a", "b"])
-    }
 }

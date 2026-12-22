@@ -326,7 +326,4 @@ private class RelayTokenRefusalsTestStore : RelayTokenRefusals.Store {
     override fun put(key: String, value: String) {
         map[key] = value
     }
-    override fun remove(key: String) {
-        map.remove(key)
-    }
 }
