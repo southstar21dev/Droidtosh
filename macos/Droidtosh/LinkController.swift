@@ -21,6 +21,7 @@ final class LinkController {
     private let launchedAt = Date()
     private var hasHadPhone = false
     private var pendingDial: PendingDial?
+    private var askingToDial = false
     private var pendingDialTask: Task<Void, Never>?
 
     init(connection: ConnectionController, clipboard: ClipboardController, files: FilesController, calls: CallsController) {
@@ -157,10 +158,27 @@ final class LinkController {
             DebugLog.log("link: ignored a tel: link that is not a phone number")
             return
         }
+        guard !number.contains(where: { "*#".contains($0) }) else {
+            notify(title: "Can't call \(number)", body: "Codes with * or # can only be dialed on the phone.", identifier: "link.notice")
+            return
+        }
         guard connection.phoneConnected else {
             notify(title: "Can't call \(number)", body: "Your phone isn't connected.", identifier: "link.notice")
             return
         }
+        guard !askingToDial else { return }
+        askingToDial = true
+        // From the run loop rather than the main queue: a modal alert started inside a main-queue block
+        // keeps that queue waiting, and with it the whole connection, until the alert is answered.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                self.askAndDial(number)
+                self.askingToDial = false
+            }
+        }
+    }
+
+    private func askAndDial(_ number: String) {
         let accounts = calls.phoneAccounts
         let preselected = DialAccountPicker.defaultAccount(accounts: accounts.map(\.id), lastUsed: calls.lastDialAccount)
         guard let choice = TelDialPrompt.ask(number: number, accounts: accounts, preselected: preselected) else { return }
