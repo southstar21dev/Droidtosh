@@ -755,6 +755,10 @@ class FileTransferEngine(
     }
 
     /** Drops partials 10 minutes after their last chunk and marks stalled sends; call every second or so. */
+    /** Whether [pump] may have something to send later without another wake-up (the queue was full). */
+    @get:Synchronized
+    val hasOutgoing: Boolean get() = connected && queue.isNotEmpty()
+
     @Synchronized
     fun tick() {
         val now = clock()
