@@ -23,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,28 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
-import dev.southstar21.droidtosh.R
-import dev.southstar21.droidtosh.ui.theme.Brand
 import dev.southstar21.droidtosh.ui.theme.LocalExtraShapes
-
-/** The app mark in black and white: the ink Droid Mac on a paper rounded square. */
-@Composable
-fun BrandMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.3f))
-            .background(Brand.Paper),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_brand_mark),
-            contentDescription = null,
-            tint = Brand.Ink,
-            modifier = Modifier.size(size * 0.8f),
-        )
-    }
-}
 
 /** An icon on an expressive Material shape; [spin] slowly turns the shape (not the icon). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -103,41 +79,6 @@ fun ShapeIcon(
             tint = contentColor,
             modifier = Modifier.size(iconSize),
         )
-    }
-}
-
-/** A large page title used at the top of each tab. */
-@Composable
-fun PageHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    leading: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(14.dp))
-        }
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 
@@ -401,56 +342,6 @@ fun StatusChip(
             Spacer(Modifier.width(6.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** A card that names a problem and offers the one action that fixes it. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun FixItCard(
-    icon: ImageVector,
-    title: String,
-    body: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier,
-    polygon: RoundedPolygon = MaterialShapes.SoftBurst,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                ShapeIcon(
-                    icon = icon,
-                    polygon = polygon,
-                    size = 48.dp,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.size(4.dp))
-                    Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.size(12.dp))
-            FilledTonalButton(
-                onClick = onAction,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiary,
-                    contentColor = MaterialTheme.colorScheme.onTertiary,
-                ),
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .heightIn(min = 48.dp),
-            ) { Text(actionLabel) }
-        }
     }
 }
 

@@ -32,8 +32,6 @@ class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
     var startedAtMs: Long = 0L
         private set
 
-    val isRunning: Boolean get() = listener != null
-
     /** The resolved addresses of the paired Mac, IPv4 first. */
     fun endpoints(): List<LocalEndpoint> =
         endpoints.values.sortedBy { if (it.host.contains(':')) 1 else 0 }

@@ -61,9 +61,6 @@ data class PermissionStatus(
 ) {
     val requiredGranted: Boolean
         get() = notifications && phone && notificationAccess
-
-    val allGranted: Boolean
-        get() = notifications && phone && callLog && outgoingCalls && contacts && notificationAccess
 }
 
 /** The pairing's connection mode, whether it has a relay to choose at all, and which relay. */

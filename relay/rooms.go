@@ -26,8 +26,6 @@ type ParkedMac struct {
 	Done   chan struct{}
 }
 
-func (p *ParkedMac) Conn() Conn { return p.conn }
-
 type activeSession struct {
 	mac   Conn
 	phone Conn

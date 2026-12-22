@@ -22,8 +22,4 @@ public final class MuteListStore {
         }
         defaults.set(Array(current).sorted(), forKey: key)
     }
-
-    public func setAll(_ packages: Set<String>) {
-        defaults.set(Array(packages).sorted(), forKey: key)
-    }
 }

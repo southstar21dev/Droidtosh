@@ -14,9 +14,6 @@ class RelayTokenRefusalsTest {
         override fun put(key: String, value: String) {
             map[key] = value
         }
-        override fun remove(key: String) {
-            map.remove(key)
-        }
     }
 
     private val relay = RelayTokenRefusals.relayKey("relay.example", 7443, "AB:CD")
@@ -73,13 +70,10 @@ class RelayTokenRefusalsTest {
     }
 
     @Test
-    fun noTokenIsNeverRefusedAndForgetClears() {
+    fun noTokenIsNeverRefused() {
         val refusals = RelayTokenRefusals(MapStore(), "1.0")
         assertNull(refusals.tokenFor(relay, null))
         assertNull(refusals.tokenFor(relay, ""))
         assertFalse(refusals.refused(relay, null))
-        refusals.remember(relay, token)
-        refusals.forget(relay)
-        assertFalse(refusals.refused(relay, token))
     }
 }

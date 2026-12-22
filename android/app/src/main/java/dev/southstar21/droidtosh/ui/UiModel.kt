@@ -105,15 +105,6 @@ data class DroidUiState(
                 if (findEnabled && !fullScreenAllowed) add(Issue.FullScreenIntent)
             }
         }
-
-    /** Optional extras that make features richer. */
-    val suggestions: List<Issue>
-        get() = buildList {
-            if (!permissions.callLog) add(Issue.CallLog)
-            if (!permissions.outgoingCalls) add(Issue.OutgoingCalls)
-            if (!permissions.contacts) add(Issue.Contacts)
-            if (!overlayAllowed) add(Issue.Overlay)
-        }
 }
 
 /** What Home's single attention line is about. */

@@ -34,8 +34,6 @@ public struct SemVer: Comparable, Hashable, Sendable, CustomStringConvertible {
         self.init(major: major, minor: minor, patch: patch, preRelease: identifiers)
     }
 
-    public var isPreRelease: Bool { !preRelease.isEmpty }
-
     public var description: String {
         "\(major).\(minor).\(patch)" + (preRelease.isEmpty ? "" : "-" + preRelease.joined(separator: "."))
     }

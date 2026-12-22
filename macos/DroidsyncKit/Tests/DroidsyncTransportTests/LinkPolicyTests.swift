@@ -9,7 +9,7 @@ final class LinkPolicyTests: XCTestCase {
     func testAcceptsHttpAndHttpsWithAHost() {
         XCTAssertEqual(link("https://example.com/path?q=1"), .web(url: "https://example.com/path?q=1", host: "example.com"))
         XCTAssertEqual(link("http://Example.COM:8080/"), .web(url: "http://Example.COM:8080/", host: "example.com"))
-        XCTAssertEqual(link("HTTPS://example.com")?.display, "example.com")
+        XCTAssertEqual(link("HTTPS://example.com"), .web(url: "HTTPS://example.com", host: "example.com"))
     }
 
     func testRejectsOtherSchemes() {

@@ -24,7 +24,6 @@ class SemVerTest {
         assertEquals(SemVer(0, 2, 0, listOf("beta", "1")), v("v0.2.0-beta.1"))
         assertEquals(0, v("0.1.0+268.c5b81ac").compareTo(v("0.1.0")))
         assertEquals("0.2.0-beta.1", v("0.2.0-beta.1+5").toString())
-        assertTrue(v("0.2.0-beta.1").isPreRelease)
     }
 
     @Test

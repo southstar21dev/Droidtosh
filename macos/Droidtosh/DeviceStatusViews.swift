@@ -117,41 +117,6 @@ enum FindPhoneText {
     }
 }
 
-/// The overview's Find My Phone card.
-struct FindPhoneCard: View {
-    @ObservedObject var device: DeviceController
-
-    var body: some View {
-        Card {
-            CardHeader("Find My Phone", symbol: "location.magnifyingglass")
-            Text("Rings your phone so you can find it nearby.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Button {
-                    device.toggleFind()
-                } label: {
-                    Label(device.findButtonTitle, systemImage: FindPhoneText.symbol(device))
-                        .frame(minWidth: 130)
-                }
-                .droidtoshProminentButton()
-                .disabled(!device.showsFind)
-                if let text = FindPhoneText.status(device), device.showsFind {
-                    Text(text)
-                        .font(.callout)
-                        .foregroundStyle(FindPhoneText.tint(device))
-                        .lineLimit(2)
-                }
-            }
-            if !device.showsFind {
-                Text("Available when your phone's Droidtosh app supports it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 /// The overview's phone card: everything the phone reports.
 struct PhoneDetailsCard: View {
     @ObservedObject var device: DeviceController

@@ -155,7 +155,6 @@ private val DroidtoshShapes = Shapes(
 /** Corner radii beyond the M3 scale, used by the grouped settings lists and the hero card. */
 @Immutable
 data class DroidtoshExtraShapes(
-    val hero: RoundedCornerShape = RoundedCornerShape(32.dp),
     val groupOuter: androidx.compose.ui.unit.Dp = 28.dp,
     val groupInner: androidx.compose.ui.unit.Dp = 6.dp,
 )
