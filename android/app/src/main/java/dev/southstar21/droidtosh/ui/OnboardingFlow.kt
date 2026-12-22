@@ -5,7 +5,6 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -98,9 +97,7 @@ fun OnboardingFlow(state: AppState) {
     val resources = LocalResources.current
     val permissionStatus by state.permissionStatus.collectAsStateWithLifecycle()
 
-    val permissionsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { state.refreshPermissions() }
+    val requestPermissions = rememberPermissionRequest { state.refreshPermissions() }
 
     val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val contents = result.contents
@@ -120,7 +117,7 @@ fun OnboardingFlow(state: AppState) {
         step = if (isPaired) 1 else 0,
         permissions = permissionStatus,
         repairNeeded = repairNeeded,
-        onRequestPermissions = { permissionsLauncher.launch(it) },
+        onRequestPermissions = requestPermissions,
         onOpenNotificationAccess = {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         },
