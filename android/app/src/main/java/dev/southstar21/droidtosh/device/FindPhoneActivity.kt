@@ -44,6 +44,14 @@ class FindPhoneActivity : ComponentActivity() {
             FindPhone.ringing.first { !it }
             finish()
         }
+        // Until onDestroy, not onStop: the power key stops the activity before the broadcast arrives.
+        ContextCompat.registerReceiver(
+            this,
+            screenOff,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        screenOffRegistered = true
         enableEdgeToEdge()
         setContent {
             DroidtoshTheme {
@@ -52,25 +60,9 @@ class FindPhoneActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (!screenOffRegistered) {
-            ContextCompat.registerReceiver(
-                this,
-                screenOff,
-                IntentFilter(Intent.ACTION_SCREEN_OFF),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-            screenOffRegistered = true
-        }
-    }
-
-    override fun onStop() {
-        if (screenOffRegistered) {
-            runCatching { unregisterReceiver(screenOff) }
-            screenOffRegistered = false
-        }
-        super.onStop()
+    override fun onDestroy() {
+        if (screenOffRegistered) runCatching { unregisterReceiver(screenOff) }
+        super.onDestroy()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
