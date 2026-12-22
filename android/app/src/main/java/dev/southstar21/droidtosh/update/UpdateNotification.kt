@@ -17,7 +17,7 @@ import dev.southstar21.droidtosh.ui.Page
  */
 object UpdateNotification {
     private const val CHANNEL_ID = "updates"
-    private const val NOTIFICATION_ID = 40
+    private const val NOTIFICATION_ID = 41
     private const val PREFERENCES = "droidtosh_updates"
     private const val NOTIFIED_KEY = "notified_version"
 

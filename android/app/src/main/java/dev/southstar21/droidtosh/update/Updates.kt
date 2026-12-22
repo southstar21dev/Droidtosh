@@ -69,10 +69,13 @@ object Updates {
         mutableBeta.value = preferences(app).getBoolean(BETA_KEY, false)
         if (loop?.isActive == true) return
         loop = scope.launch {
+            fun sinceLast() = System.currentTimeMillis() - preferences(app).getLong(LAST_CHECK_KEY, 0L)
+            var failures = 0
             while (isActive) {
-                val sinceLast = System.currentTimeMillis() - preferences(app).getLong(LAST_CHECK_KEY, 0L)
-                if (sinceLast >= CHECK_INTERVAL_MS || sinceLast < 0) runCheck(app, automatic = true)
-                delay((CHECK_INTERVAL_MS - sinceLast).coerceIn(60_000L, CHECK_INTERVAL_MS))
+                val since = sinceLast()
+                if (since >= CHECK_INTERVAL_MS || since < 0) runCheck(app, automatic = true)
+                failures = if (mutableState.value is UpdateState.Failed) failures + 1 else 0
+                delay(UpdateSchedule.nextDelayMs(sinceLast(), failures, CHECK_INTERVAL_MS))
             }
         }
     }
