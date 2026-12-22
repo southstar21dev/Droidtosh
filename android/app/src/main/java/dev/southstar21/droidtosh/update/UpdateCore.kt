@@ -173,6 +173,24 @@ class UpdateChecker(private val repo: String, private val http: UpdateHttp) {
     }
 }
 
+/** When the background check runs next. */
+object UpdateSchedule {
+    private const val MIN_DELAY_MS = 60_000L
+    private const val FIRST_RETRY_MS = 15 * 60_000L
+
+    /**
+     * The delay before the next look, [sinceLastMs] after the last check that worked. [failures] checks
+     * in a row that didn't work back off from 15 minutes, doubling up to [intervalMs]: GitHub allows
+     * 60 requests an hour per address, so retrying quickly could keep a rate limit from ever clearing.
+     */
+    fun nextDelayMs(sinceLastMs: Long, failures: Int, intervalMs: Long): Long =
+        if (failures > 0) {
+            (FIRST_RETRY_MS shl (failures - 1).coerceAtMost(10)).coerceAtMost(intervalMs)
+        } else {
+            (intervalMs - sinceLastMs).coerceIn(MIN_DELAY_MS, intervalMs)
+        }
+}
+
 object Sha256 {
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
