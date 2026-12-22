@@ -219,12 +219,16 @@ final class AppModel: ObservableObject {
         } catch {
             forgetError = error
         }
+        // First, so ending the session can't undo any of the resets below.
+        connection.resetForUnpair()
+        files.resetForUnpair()
+        clipboard.resetForUnpair()
+        link.resetForUnpair()
         calls.resetForUnpair()
         callPanel.update(model: self, visible: false)
         callLog.reset()
         device.resetForUnpair()
         notifications.resetForUnpair()
-        connection.resetForUnpair()
         pairing.refreshPairingURI()
         if let forgetError {
             let alert = NSAlert(error: forgetError)

@@ -147,6 +147,9 @@ object FileTransfers {
         runner?.poke()
     }
 
+    /** Drops everything queued or in progress when the phone is unpaired or paired with another Mac. */
+    fun resetForUnpair(context: Context) = engine(context).reset()
+
     fun clearFinished(context: Context) = engine(context).clearFinished()
 
     fun receiveEnabled(context: Context): Boolean =

@@ -113,6 +113,12 @@ final class FilesController: ObservableObject {
         queue.async { [state] in state.engine?.sessionEnded() }
     }
 
+    /// Drops everything queued or in progress, so the next phone isn't offered this one's files.
+    func resetForUnpair() {
+        compressing.values.forEach { $0.cancel() }
+        queue.async { [state] in state.engine?.reset() }
+    }
+
     /// Queues files for the phone; folders are zipped first. Unreadable files are reported and skipped.
     func send(urls: [URL]) {
         for url in urls {

@@ -245,10 +245,12 @@ final class ConnectionController: ObservableObject {
     }
 
     /// Clears the paired device and re-joins with the current settings (the room token has
-    /// already been regenerated). The phone is marked disconnected without the disconnect hook.
+    /// already been regenerated). Ends the session first, so the disconnect hook runs and nothing still
+    /// queued for this phone reaches the next one.
     func resetForUnpair() {
         connectedDevice = nil
-        phoneConnected = false
+        tearDownRelayTransport()
+        reliableStream.discardPending()
         activeConfig = nil
         applyRelaySettings()
     }

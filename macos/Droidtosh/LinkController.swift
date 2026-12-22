@@ -40,6 +40,15 @@ final class LinkController {
         center.delegate = delegate
     }
 
+    /// Forgets links from the unpaired phone and a call that was waiting for it.
+    func resetForUnpair() {
+        center.removeDeliveredNotifications(withIdentifiers: pending.map { "link:\($0.id)" })
+        pending.removeAll()
+        pendingDialTask?.cancel()
+        pendingDialTask = nil
+        pendingDial = nil
+    }
+
     // MARK: From the phone
 
     func handle(_ envelope: DSEnvelope) {

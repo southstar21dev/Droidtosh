@@ -9,6 +9,8 @@ final class ClipboardController: ObservableObject {
         didSet {
             guard enabled != oldValue else { return }
             UserDefaults.standard.set(enabled, forKey: "clipboard-enabled")
+            // Off means off: the "Send" banner of an image held back earlier goes too.
+            if !enabled { dropPendingImage() }
         }
     }
     @Published private(set) var phoneMetered = true
@@ -50,6 +52,16 @@ final class ClipboardController: ObservableObject {
 
     func phoneDisconnected() {
         phoneMetered = true
+    }
+
+    func resetForUnpair() {
+        dropPendingImage()
+    }
+
+    private func dropPendingImage() {
+        guard pendingImage != nil else { return }
+        pendingImage = nil
+        presenter.remove(identifiers: ["clipboard.sendImage"])
     }
 
     func handle(_ envelope: DSEnvelope) {
