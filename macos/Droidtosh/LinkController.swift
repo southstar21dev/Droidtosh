@@ -81,11 +81,11 @@ final class LinkController {
     /// phone's clipboard, which needs the clipboard switch on.
     func sendToPhone(text: String) {
         if let url = LinkPolicy.singleWebURL(in: text), sendLink(url) { return }
+        guard connection.phoneConnected else {
+            notify(title: "Can't send to your phone", body: "Your phone isn't connected.", identifier: "link.notice")
+            return
+        }
         if !clipboard.enabled {
-            if !connection.phoneConnected {
-                notify(title: "Can't send to your phone", body: "Your phone isn't connected.", identifier: "link.notice")
-                return
-            }
             notify(title: "Clipboard sync is off", body: "Turn it on in Droidtosh to send text to your phone.", identifier: "link.notice")
         } else if !clipboard.sendText(text) {
             notify(title: "Couldn't send the text", body: "It is empty or too large.", identifier: "link.notice")
@@ -164,6 +164,11 @@ final class LinkController {
         let accounts = calls.phoneAccounts
         let preselected = DialAccountPicker.defaultAccount(accounts: accounts.map(\.id), lastUsed: calls.lastDialAccount)
         guard let choice = TelDialPrompt.ask(number: number, accounts: accounts, preselected: preselected) else { return }
+        // The phone can have gone while the prompt was open.
+        guard connection.phoneConnected else {
+            notify(title: "Can't call \(number)", body: "Your phone isn't connected.", identifier: "link.notice")
+            return
+        }
         calls.dial(number: number, phoneAccountId: choice)
     }
 
