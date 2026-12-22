@@ -441,6 +441,7 @@ private struct RecentCallsCard: View {
             if missed {
                 Button("Call Back") { model.calls.redial(entry) }
                     .buttonStyle(OutlineButtonStyle(compact: true))
+                    .disabled(!model.connection.phoneConnected || entry.number.isEmpty)
             }
         }
         .padding(.vertical, 6)

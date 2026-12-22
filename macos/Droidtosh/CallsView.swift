@@ -92,8 +92,11 @@ struct CallsView: View {
 
     private var trimmedNumber: String { number.trimmingCharacters(in: .whitespaces) }
 
+    /// A call request is never held for later: the phone would ring out minutes after the click.
+    private var canCall: Bool { model.connection.phoneConnected }
+
     private func placeCall() {
-        guard !trimmedNumber.isEmpty else { return }
+        guard !trimmedNumber.isEmpty, canCall else { return }
         model.calls.dial(number: number, phoneAccountId: effectiveAccount.isEmpty ? nil : effectiveAccount)
     }
 
@@ -131,7 +134,7 @@ struct CallsView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(InkButtonStyle())
-            .disabled(trimmedNumber.isEmpty)
+            .disabled(trimmedNumber.isEmpty || !canCall)
             .keyboardShortcut(.defaultAction)
             if !model.notifications.voipApps.isEmpty {
                 Menu {
@@ -143,7 +146,11 @@ struct CallsView: View {
                 } label: {
                     Label("Call via App", systemImage: "video")
                 }
+                .disabled(!canCall)
                 .help("Open a calling app on your phone")
+            }
+            if !canCall {
+                OptionFootnote("Your phone isn't connected.")
             }
         }
         .onChange(of: model.calls.phoneAccounts) { _, accounts in
@@ -165,7 +172,7 @@ struct CallsView: View {
             ForEach(Array(days.enumerated()), id: \.offset) { _, group in
                 Section(CallText.dayTitle(group.day)) {
                     ForEach(group.entries, id: \.id) { entry in
-                        CallLogRow(entry: entry) { model.calls.redial(entry) }
+                        CallLogRow(entry: entry, canCall: canCall) { model.calls.redial(entry) }
                     }
                 }
             }
@@ -217,6 +224,7 @@ struct CallsView: View {
 
 private struct CallLogRow: View {
     let entry: DSCallLogEntry
+    let canCall: Bool
     let callBack: () -> Void
     @State private var hovering = false
 
@@ -237,7 +245,7 @@ private struct CallLogRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            if hovering {
+            if hovering, canCall, !entry.number.isEmpty {
                 Button(action: callBack) {
                     Image(systemName: "phone.fill")
                 }
@@ -258,9 +266,12 @@ private struct CallLogRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Call Back", action: callBack)
+                .disabled(!canCall || entry.number.isEmpty)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Call back", callBack)
+        .accessibilityAction(named: "Call back") {
+            if canCall, !entry.number.isEmpty { callBack() }
+        }
     }
 }
 
