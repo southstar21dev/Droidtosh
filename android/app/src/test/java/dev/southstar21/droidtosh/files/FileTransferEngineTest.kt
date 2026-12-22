@@ -747,4 +747,57 @@ class FileTransferEngineTest {
     private fun chunkEnvelope(id: String, offset: Long, data: ByteArray) = newEnvelope {
         setFileChunk(FileChunk.newBuilder().setTransferId(id).setOffset(offset).setData(ByteString.copyFrom(data)))
     }
+
+    @Test
+    fun aReofferOfACancelledFileIsNotReceived() {
+        val link = Link()
+        link.connect()
+        link.phone.enqueue(MemorySource("a.bin", bytes(20 * chunk)))
+        repeat(3) { link.phone.pump() }
+        link.mac.onEnvelope(link.toMac.removeFirst())
+        val id = link.mac.transfers.value.single().id
+        // Cancelled while away, and the cancel itself never reaches the sender.
+        link.disconnect()
+        link.mac.cancel(id)
+        link.toPhone.clear()
+        link.connect()
+        link.run()
+        assertEquals(TransferStatus.CANCELLED, link.phone.transfers.value.single().status)
+        assertFalse(link.saved("a.bin").exists())
+    }
+
+    @Test
+    fun aReofferRestartsTheRetentionClock() {
+        val link = Link()
+        link.connect()
+        link.phone.enqueue(MemorySource("a.bin", bytes(20 * chunk)))
+        link.phone.pump()
+        link.mac.onEnvelope(link.toMac.removeFirst())
+        link.disconnect()
+        now += FileTransferEngine.RETENTION_MS - 1
+        link.connect()
+        link.phone.pump()
+        link.mac.onEnvelope(link.toMac.removeFirst())
+        now += 1_000
+        link.mac.tick()
+        link.run()
+        assertTrue(link.saved("a.bin").exists())
+    }
+
+    @Test
+    fun resetOffersNothingToTheNextMac() {
+        val link = Link()
+        val source = MemorySource("a.bin", bytes(20 * chunk))
+        link.connect()
+        link.phone.enqueue(source)
+        link.phone.enqueue(MemorySource("b.bin", bytes(10)))
+        link.phone.pump()
+        link.disconnect()
+        link.phone.reset()
+        assertTrue(source.closed)
+        assertTrue(link.phone.transfers.value.all { it.status == TransferStatus.CANCELLED })
+        link.connect()
+        assertFalse(link.phone.pump())
+        assertTrue(link.toMac.isEmpty())
+    }
 }
