@@ -15,8 +15,6 @@ import java.util.Base64
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,7 +36,7 @@ class ClipboardSyncManagerSendTest {
             clipboard.setPrimaryClip(ClipData.newPlainText("t", "hello from phone"))
             val manager = ClipboardSyncManager(context, isEnabled = { false })
             try {
-                assertTrue(manager.sendCurrentClipboard())
+                assertEquals(ClipboardSendResult.SENT_TEXT, manager.sendCurrentClipboard().await())
                 val envelope = awaitEnvelope(stream) { it.hasClipboardText() }
                 assertEquals("hello from phone", envelope.clipboardText.text)
             } finally {
@@ -63,7 +61,7 @@ class ClipboardSyncManagerSendTest {
             clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "img", uri))
             val manager = ClipboardSyncManager(context, isEnabled = { false })
             try {
-                assertTrue(manager.sendCurrentClipboard())
+                assertEquals(ClipboardSendResult.SENT_IMAGE, manager.sendCurrentClipboard().await())
                 val start = awaitEnvelope(stream) { it.hasClipboardBlobStart() }
                 assertEquals("image/png", start.clipboardBlobStart.mimeType)
                 awaitEnvelope(stream) { it.hasClipboardBlobEnd() }
@@ -80,7 +78,7 @@ class ClipboardSyncManagerSendTest {
         clipboard.clearPrimaryClip()
         val manager = ClipboardSyncManager(context, isEnabled = { false })
         try {
-            assertFalse(manager.sendCurrentClipboard())
+            assertEquals(ClipboardSendResult.NOTHING, runBlocking { manager.sendCurrentClipboard().await() })
         } finally {
             manager.stop()
         }
@@ -91,7 +89,7 @@ class ClipboardSyncManagerSendTest {
         clipboard.setPrimaryClip(ClipData.newPlainText("t", ""))
         val manager = ClipboardSyncManager(context, isEnabled = { false })
         try {
-            assertFalse(manager.sendCurrentClipboard())
+            assertEquals(ClipboardSendResult.NOTHING, runBlocking { manager.sendCurrentClipboard().await() })
         } finally {
             manager.stop()
         }
@@ -103,9 +101,38 @@ class ClipboardSyncManagerSendTest {
         clipboard.setPrimaryClip(ClipData.newPlainText("t", text))
         val manager = ClipboardSyncManager(context, isEnabled = { false })
         try {
-            assertFalse(manager.sendCurrentClipboard())
+            assertEquals(ClipboardSendResult.TOO_LARGE, runBlocking { manager.sendCurrentClipboard().await() })
         } finally {
             manager.stop()
+        }
+    }
+
+    @Test
+    fun richTextWithoutAPlainTypeIsSentAsText() = runBlocking<Unit> {
+        val stream = attachHub()
+        val manager = ClipboardSyncManager(context, isEnabled = { false })
+        try {
+            val item = ClipData.Item("rich", "<b>rich</b>")
+            clipboard.setPrimaryClip(ClipData("t", arrayOf("text/html"), item))
+            assertEquals(ClipboardSendResult.SENT_TEXT, manager.sendCurrentClipboard().await())
+            assertEquals("rich", awaitEnvelope(stream) { it.hasClipboardText() }.clipboardText.text)
+        } finally {
+            manager.stop()
+            TransportHub.detach()
+        }
+    }
+
+    @Test
+    fun anImageThatCannotBeReadIsNotReportedAsSent() = runBlocking<Unit> {
+        attachHub()
+        val manager = ClipboardSyncManager(context, isEnabled = { false })
+        try {
+            val item = ClipData.Item(Uri.parse("content://nobody/gone.png"))
+            clipboard.setPrimaryClip(ClipData("t", arrayOf("image/png"), item))
+            assertEquals(ClipboardSendResult.UNREADABLE, manager.sendCurrentClipboard().await())
+        } finally {
+            manager.stop()
+            TransportHub.detach()
         }
     }
 
