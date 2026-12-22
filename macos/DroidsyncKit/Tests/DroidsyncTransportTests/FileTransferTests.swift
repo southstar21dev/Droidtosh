@@ -502,6 +502,68 @@ final class FileTransferEngineTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: link.dir("b", "Downloads").appendingPathComponent("photo.jpg")), data)
     }
 
+    func testAStalledTransferGoesOnWhenThePhoneAnswersAgain() throws {
+        let link = try Link()
+        link.connect()
+        let (url, data) = try makeFile(link, size: 300_000)
+        let id = try link.a.enqueue(fileAt: url)
+        link.pump(limit: 6)
+        // The receiver pauses for longer than the stall timeout, on a session that stays up.
+        link.now.addTimeInterval(31)
+        link.a.tick()
+        XCTAssertEqual(link.snapshots[id]?.phase, .waitingForReconnect)
+        link.pump()
+        XCTAssertEqual(link.snapshots[id]?.phase, .completed)
+        XCTAssertEqual(try Data(contentsOf: link.dir("b", "Downloads").appendingPathComponent("photo.jpg")), data)
+    }
+
+    func testALateAcceptStillStartsTheTransfer() throws {
+        let link = try Link()
+        link.connect()
+        let (url, _) = try makeFile(link, size: 50_000)
+        let id = try link.a.enqueue(fileAt: url)
+        link.now.addTimeInterval(31)
+        link.a.tick()
+        XCTAssertEqual(link.snapshots[id]?.phase, .waitingForReconnect)
+        link.pump()
+        XCTAssertEqual(link.snapshots[id]?.phase, .completed)
+    }
+
+    func testAReofferOfACancelledFileIsNotReceived() throws {
+        let link = try Link()
+        link.connect()
+        let (url, _) = try makeFile(link, size: 200_000)
+        let id = try link.a.enqueue(fileAt: url)
+        link.pump(limit: 4)
+        // Cancelled while away, and the cancel itself never reaches the sender.
+        link.disconnect()
+        link.b.cancel(id: id)
+        link.connect()
+        XCTAssertEqual(link.snapshots[id]?.phase, .cancelled("user"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: link.dir("b", "Downloads").appendingPathComponent("photo.jpg").path))
+    }
+
+    func testResetForgetsEverythingAndOffersNothingToTheNextPhone() throws {
+        let link = try Link()
+        let (first, _) = try makeFile(link, name: "one.jpg", size: 200_000)
+        let (second, _) = try makeFile(link, name: "two.jpg", size: 10)
+        link.connect()
+        let one = try link.a.enqueue(fileAt: first)
+        let two = try link.a.enqueue(fileAt: second)
+        link.pump(limit: 2)
+        link.connected = false
+        link.a.reset()
+        XCTAssertEqual(link.snapshots[two]?.phase, .cancelled("user"))
+        link.b.reset()
+        XCTAssertEqual(link.snapshots[one]?.phase, .cancelled("user"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: link.dir("b", "partial").path), [])
+        link.toA.removeAll()
+        link.toB.removeAll()
+        let sentBefore = link.log.count
+        link.connect()
+        XCTAssertEqual(link.log.count, sentBefore)
+    }
+
     func testPartialsExpireAfterRetention() throws {
         let link = try Link()
         link.connect()
