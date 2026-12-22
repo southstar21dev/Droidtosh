@@ -100,7 +100,10 @@ object DiagnosticsSharing {
             secrets += Base64.getEncoder().encodeToString(credentials.psk)
             // Fingerprints aren't secret; the redactor shortens any 64-hex value to 8 characters.
         }
-        PushTokenStore(context).token?.let { secrets += it }
+        val push = PushTokenStore(context)
+        push.token?.let { secrets += it }
+        // Anyone with the endpoint can send pushes to this phone.
+        push.unifiedPushEndpoint?.let { secrets += it }
         return Redactor(secrets)
     }
 }

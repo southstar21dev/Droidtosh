@@ -13,9 +13,12 @@ class UnifiedPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         Diagnostics.recorder.onPush("new UnifiedPush endpoint")
         val store = PushTokenStore(applicationContext)
+        // Distributors repeat the endpoint on every registration; only a new one needs a new join line.
+        val changed = store.unifiedPushEndpoint != endpoint.url
         store.unifiedPushEndpoint = endpoint.url
         if (store.provider() != WakeProvider.UNIFIEDPUSH) return
         ensureServiceRunning()
+        if (!changed) return
         if (CredentialStore(applicationContext).isPaired()) {
             // The endpoint only reaches the relay in a fresh join line, so redial.
             runCatching { ConnectionService.reconnectNow(applicationContext) }
