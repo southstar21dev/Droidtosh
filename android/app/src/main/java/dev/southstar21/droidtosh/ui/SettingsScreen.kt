@@ -216,10 +216,10 @@ fun ConnectionScreen(
 
         BackgroundGroup(ui, actions)
 
-        ListGroup(
-            title = stringResource(R.string.connection_phone_header),
-            content = {
-                if (ui.findEnabled && !ui.fullScreenAllowed) {
+        if (ui.findEnabled && !ui.fullScreenAllowed) {
+            ListGroup(
+                title = stringResource(R.string.connection_phone_header),
+                content = {
                     item { shape ->
                         GroupRow(
                             shape = shape,
@@ -230,9 +230,9 @@ fun ConnectionScreen(
                             onClick = actions.openFullScreenSettings,
                         )
                     }
-                }
-            },
-        )
+                },
+            )
+        }
 
         Column {
             SectionHeader(stringResource(R.string.diagnostics_title), modifier = Modifier.padding(bottom = 4.dp))
