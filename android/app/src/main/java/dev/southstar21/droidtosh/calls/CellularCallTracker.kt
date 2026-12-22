@@ -535,6 +535,8 @@ class CellularCallTracker(
         restoreRing()
         cancelOutgoingDecision()
         currentCallId = null
+        contactNumber = ""
+        contactName = ""
         currentNumber = ""
         currentPhoneAccountId = ""
         currentSimLabel = ""
@@ -584,7 +586,7 @@ class CellularCallTracker(
                 .setContactName(contactFor(currentNumber))
         )
 
-    /** The contact's name for [number], looked up once per number. */
+    /** The contact's name for [number], looked up once per number and call. */
     private fun contactFor(number: String): String {
         if (number.isBlank()) return ""
         if (number != contactNumber) {
