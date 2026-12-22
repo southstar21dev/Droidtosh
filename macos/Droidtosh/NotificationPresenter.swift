@@ -11,6 +11,8 @@ final class NotificationPresenter: NSObject, NotificationPresenting, UNUserNotif
     var pausedUntil: Date?
     var onAuthorizationCompleted: (() -> Void)?
 
+    /// Marks the Mac's own banners in `userInfo`.
+    private static let localFlag = "local"
     private let center = UNUserNotificationCenter.current()
     private var categoriesByID: [String: UNNotificationCategory] = [:]
 
@@ -84,14 +86,14 @@ final class NotificationPresenter: NSObject, NotificationPresenting, UNUserNotif
                 DebugLog.log("icon: attach failed pkg=\(notification.packageName) copied=\(copied)")
             }
         }
-        DebugLog.log("call: presenter.post id=\(notification.identifier) category=\(notification.categoryIdentifier)")
+        DebugLog.log("call: presenter.post id=\(DebugLog.tag(notification.identifier)) category=\(notification.categoryIdentifier)")
         let request = UNNotificationRequest(identifier: notification.identifier, content: content, trigger: nil)
         let add = { [center] in
             center.add(request) { error in
                 if let error {
-                    DebugLog.log("call: center.add ERROR id=\(notification.identifier) error=\(error)")
+                    DebugLog.log("call: center.add ERROR id=\(DebugLog.tag(notification.identifier)) error=\(error)")
                 } else {
-                    DebugLog.log("call: center.add OK id=\(notification.identifier)")
+                    DebugLog.log("call: center.add OK id=\(DebugLog.tag(notification.identifier))")
                 }
             }
         }
@@ -111,24 +113,32 @@ final class NotificationPresenter: NSObject, NotificationPresenting, UNUserNotif
         if let categoryIdentifier {
             content.categoryIdentifier = categoryIdentifier
         }
-        content.userInfo = ["key": identifier]
-        DebugLog.log("clipboard: presenter.postLocal id=\(identifier)")
+        content.userInfo = ["key": identifier, Self.localFlag: true]
+        DebugLog.log("clipboard: presenter.postLocal id=\(DebugLog.tag(identifier))")
         center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { error in
             if let error {
-                DebugLog.log("clipboard: center.add ERROR id=\(identifier) error=\(error)")
+                DebugLog.log("clipboard: center.add ERROR id=\(DebugLog.tag(identifier)) error=\(error)")
             } else {
-                DebugLog.log("clipboard: center.add OK id=\(identifier)")
+                DebugLog.log("clipboard: center.add OK id=\(DebugLog.tag(identifier))")
             }
         }
     }
 
     func remove(identifiers: [String]) {
-        DebugLog.log("call: presenter.remove \(identifiers)")
+        DebugLog.log("call: presenter.remove \(identifiers.map(DebugLog.tag))")
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
+    /// Removes every banner that came from the phone. The Mac's own (an available update, a received
+    /// file) stay, and so does anything posted after this call: the list arrives asynchronously.
     func removeAll() {
-        center.removeAllDeliveredNotifications()
+        let now = Date()
+        center.getDeliveredNotifications { [center] delivered in
+            let fromPhone = delivered.filter {
+                $0.date <= now && $0.request.content.userInfo[Self.localFlag] as? Bool != true
+            }
+            center.removeDeliveredNotifications(withIdentifiers: fromPhone.map(\.request.identifier))
+        }
     }
 
     private func makeCategory(for notification: PendingNotification) -> UNNotificationCategory {
@@ -180,7 +190,9 @@ final class NotificationPresenter: NSObject, NotificationPresenting, UNUserNotif
                 onCopyCode?(code)
             }
         } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
-            // Tapping the banner does nothing on the phone.
+            // Clicking a phone notification does nothing on the phone; the Mac's own banners show the
+            // file or open the app they are about.
+            if key.hasPrefix("file:") || key.hasPrefix("openapp:") { onResponse?(key, "", nil, false) }
         } else {
             let text = (response as? UNTextInputNotificationResponse)?.userText
             onResponse?(key, response.actionIdentifier, text, false)
