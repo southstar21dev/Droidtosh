@@ -137,8 +137,9 @@ Each side keeps a **send stream** identified by `stream_id`. This is a random UU
 - **`seq > lastProcessed + 1`:** a gap; this can only happen after evictions. Process it, set `lastProcessed = seq`, and count the gap. The inner TLS is ordered, so gaps only come from the sender evicting entries.
 
 ### 4.3 Which payloads are reliable (`seq > 0`)
-- **Phone → Mac:** `action_result`, `clipboard_text`, `open_url`.
-- **Mac → phone:** `notification_action`, `notification_dismiss`, `call_action`, `dial_request`, `mute_list_set`, `open_app_request`, `clipboard_text`, `open_url`.
+- **Phone → Mac:** `action_result`, `clipboard_text`, `open_url`, `find_phone_state`, `connection_settings`.
+- **Mac → phone:** `notification_action`, `notification_dismiss`, `call_action`, `dial_request`, `mute_list_set`, `open_app_request`, `clipboard_text`, `open_url`, `find_phone_request`, `connection_settings`.
+- **Both ways:** the `file_*` messages that §7.1 marks as reliable.
 
 Everything else is unreliable, because either the snapshot sent on every reconnect restores it or it is latest-wins: notification posted, updated and removed, call state, snapshots, apps list and icons, clipboard blobs, ping and pong, server info, host status, phone status. A clipboard blob transfer interrupted by a disconnect is simply abandoned.
 
