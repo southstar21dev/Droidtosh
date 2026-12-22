@@ -7,7 +7,9 @@ import android.os.Build
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Finds the paired Mac's `_droidtosh._tcp` Bonjour service (protocol/PROTOCOL-v2.md §1.4). Only services
@@ -16,7 +18,7 @@ import java.util.concurrent.Executors
  */
 class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
     private val nsd = context.getSystemService(NsdManager::class.java)
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = LateSafeExecutor()
     private val endpoints = ConcurrentHashMap<String, LocalEndpoint>()
     private val infoCallbacks = ConcurrentHashMap<String, NsdManager.ServiceInfoCallback>()
 
@@ -38,7 +40,7 @@ class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
 
     @Synchronized
     fun start(macFingerprint: String) {
-        if (listener != null || executor.isShutdown) return
+        if (listener != null || executor.isClosed) return
         fingerprint = macFingerprint.lowercase()
         val discovery = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
@@ -48,7 +50,10 @@ class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
                 synchronized(this@LocalDiscovery) { if (listener === this) listener = null }
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
-            override fun onServiceFound(info: NsdServiceInfo) = resolve(info)
+            override fun onServiceFound(info: NsdServiceInfo) {
+                // A result can still arrive after stop(); resolving it would register a callback nobody removes.
+                synchronized(this@LocalDiscovery) { if (listener === this) resolve(info) }
+            }
             override fun onServiceLost(info: NsdServiceInfo) {
                 endpoints.remove(info.serviceName)
                 unregisterInfoCallback(info.serviceName)
@@ -74,7 +79,7 @@ class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
     /** Stops discovery for good and releases the resolver thread; the owner is going away. */
     fun close() {
         stop()
-        executor.shutdownNow()
+        executor.close()
     }
 
     private fun resolve(info: NsdServiceInfo) {
@@ -113,7 +118,11 @@ class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
                     }
                 })
             }.onFailure { done.countDown() }
-            done.await(RESOLVE_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+            try {
+                done.await(RESOLVE_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                // close() interrupts a resolve in progress; nobody needs its result any more.
+            }
         }
     }
 
@@ -144,5 +153,28 @@ class LocalDiscovery(context: Context, private val onFound: () -> Unit) {
 
         fun matchesFingerprint(advertised: String?, paired: String): Boolean =
             advertised != null && advertised.length >= MIN_FP_PREFIX && paired.lowercase().startsWith(advertised)
+    }
+}
+
+/**
+ * A single worker thread that ignores work arriving after [close]. NsdManager confirms an unregistered
+ * callback asynchronously on the executor it was given; a plain executor that is already shut down
+ * throws on the system's callback thread, which takes the whole app down.
+ */
+internal class LateSafeExecutor : Executor {
+    private val delegate = Executors.newSingleThreadExecutor()
+
+    val isClosed: Boolean get() = delegate.isShutdown
+
+    override fun execute(command: Runnable) {
+        try {
+            delegate.execute(command)
+        } catch (_: RejectedExecutionException) {
+            // Closed: the owner is gone.
+        }
+    }
+
+    fun close() {
+        delegate.shutdownNow()
     }
 }

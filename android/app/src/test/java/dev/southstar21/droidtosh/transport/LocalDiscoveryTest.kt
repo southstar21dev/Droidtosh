@@ -16,4 +16,14 @@ class LocalDiscoveryTest {
         // Too short to tell Macs apart.
         assertFalse(LocalDiscovery.matchesFingerprint("0123", paired))
     }
+
+    @Test
+    fun workArrivingAfterCloseIsIgnored() {
+        val executor = LateSafeExecutor()
+        executor.close()
+        var ran = false
+        executor.execute { ran = true }
+        org.junit.Assert.assertFalse(ran)
+        org.junit.Assert.assertTrue(executor.isClosed)
+    }
 }
