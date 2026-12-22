@@ -66,10 +66,10 @@ class AndroidPendingIntentSender(private val context: Context) : PendingIntentSe
             } else {
                 action.actionIntent.send(context, 0, intent)
             }
-            android.util.Log.d("DroidsyncCalls", "send action title=${action.title} ok=true")
+            android.util.Log.d("DroidsyncCalls", "send action ok=true")
             SendResult(true)
         } catch (error: Exception) {
-            android.util.Log.d("DroidsyncCalls", "send action title=${action.title} failed: $error")
+            android.util.Log.d("DroidsyncCalls", "send action failed: ${error.javaClass.simpleName}")
             SendResult(false, "${error.javaClass.simpleName}: ${error.message}")
         }
     }

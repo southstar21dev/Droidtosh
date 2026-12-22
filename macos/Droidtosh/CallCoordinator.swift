@@ -41,7 +41,7 @@ final class CallCoordinator {
     }
 
     func apply(_ state: DSCallState) {
-        DebugLog.log("call: apply id=\(state.callID) kind=\(state.kind) phase=\(state.phase) activeKind=\(String(describing: center.activeCall?.kind))")
+        DebugLog.log("call: apply id=\(DebugLog.tag(state.callID)) kind=\(state.kind) phase=\(state.phase) activeKind=\(String(describing: center.activeCall?.kind))")
         if center.shadowsVoIPCall(state) {
             // The center keeps a number-less outgoing call to show once the VoIP call ends.
             DebugLog.log("call: held back (number-less cellular during VoIP call)")
@@ -85,13 +85,13 @@ final class CallCoordinator {
         request.callID = call.id
         request.action = action
         request.requestID = UUID().uuidString
-        DebugLog.log("call: action \(identifier) call=\(call.id) kind=\(call.kind)")
+        DebugLog.log("call: action \(identifier) call=\(DebugLog.tag(call.id)) kind=\(call.kind)")
         onActionSent?(request.requestID, call.packageName)
         send?(protocolEnvelope(.callAction(request)))
     }
 
     private func callChanged(_ snapshot: CallSnapshot?) {
-        DebugLog.log("call: changed id=\(snapshot?.id ?? "nil") phase=\(String(describing: snapshot?.phase))")
+        DebugLog.log("call: changed id=\(snapshot.map { DebugLog.tag($0.id) } ?? "nil") phase=\(String(describing: snapshot?.phase))")
         activeCall = snapshot
         onActiveCallChanged?(snapshot)
         guard let snapshot else {
@@ -123,7 +123,7 @@ final class CallCoordinator {
         staleRingTimer = Timer.scheduledTimer(withTimeInterval: Self.staleRingInterval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let call = self.center.activeCall, call.id == callID, call.phase == .ringing else { return }
-                DebugLog.log("call: ringing for over \(Int(Self.staleRingInterval)) s, clearing id=\(callID)")
+                DebugLog.log("call: ringing for over \(Int(Self.staleRingInterval)) s, clearing id=\(DebugLog.tag(callID))")
                 var missed = DSCallState()
                 missed.callID = callID
                 missed.kind = call.kind

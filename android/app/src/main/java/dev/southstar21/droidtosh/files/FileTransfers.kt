@@ -107,11 +107,11 @@ object FileTransfers {
         var queued = 0
         for (uri in uris) {
             if (!ShareUriFilter.isAllowed(uri, context.packageName)) {
-                Log.w(TAG, "refusing to send $uri")
+                Log.w(TAG, "refusing to send a ${uri.scheme} URI")
                 continue
             }
             val source = runCatching { UriSource.open(context.contentResolver, uri) }
-                .onFailure { Log.w(TAG, "can't open $uri", it) }
+                .onFailure { Log.w(TAG, "can't open a file from ${uri.authority}: ${it.javaClass.simpleName}") }
                 .getOrNull() ?: continue
             engine.enqueue(source)
             queued += 1
@@ -133,7 +133,7 @@ object FileTransfers {
         ConnectionService.start(appContext)
         ioScope.launch {
             val root = runCatching { DocumentTreeNode.root(appContext.contentResolver, treeUri) }
-                .onFailure { Log.w(TAG, "can't open folder $treeUri", it) }
+                .onFailure { Log.w(TAG, "can't open a folder from ${treeUri.authority}: ${it.javaClass.simpleName}") }
                 .getOrNull() ?: return@launch
             FolderSender.send(engine, root, folderWorkDir(appContext))
             runner?.poke()
