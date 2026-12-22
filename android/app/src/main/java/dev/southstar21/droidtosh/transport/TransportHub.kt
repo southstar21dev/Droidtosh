@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -55,8 +56,6 @@ object TransportHub {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val outbound = Channel<Envelope>(capacity = 256)
 
-    private const val WRITE_GRACE_MS = 250L
-    private const val ACK_POLL_MS = 100L
     private const val INBOX_POLL_MS = 20L
 
     /** How long a full inbox with no reader may hold up the connection before its oldest envelope goes. */
@@ -189,14 +188,15 @@ object TransportHub {
      * Mac to acknowledge it. Returns false when there is no session or no acknowledgement came in time.
      */
     suspend fun sendAndAwaitAck(envelope: Envelope, timeoutMs: Long): Boolean {
-        if (client == null || !send(envelope)) return false
         val stream = reliable ?: return false
-        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-            // Give the writer a moment to stamp it; until then it is in neither the outbox nor acked.
-            kotlinx.coroutines.delay(WRITE_GRACE_MS)
-            while (stream.hasUnacked(envelope.payloadCase)) kotlinx.coroutines.delay(ACK_POLL_MS)
-            true
-        } ?: false
+        if (client == null) return false
+        val acked = stream.watch(envelope)
+        try {
+            if (!send(envelope)) return false
+            return withTimeoutOrNull(timeoutMs) { acked.await() } != null
+        } finally {
+            stream.unwatch(envelope)
+        }
     }
 
     /** Like [send], but waits for queue space instead of dropping, for multi-envelope transfers. */
