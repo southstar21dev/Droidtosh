@@ -293,6 +293,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
             localHost = payload.localHost,
             localPort = payload.localPort,
         )
+        val previous = runCatching { credentialStore.load() }.getOrNull()
+        if (previous != null && previous.fingerprint != credentials.fingerprint) forgetMac()
         credentialStore.save(credentials)
         // A new pairing starts nameless until its first session; "Mac" stands in meanwhile.
         ShareTarget.remove(getApplication())
@@ -346,9 +348,16 @@ class AppState(application: Application) : AndroidViewModel(application) {
     fun unpair() {
         ConnectionService.stop(getApplication())
         credentialStore.clear()
+        forgetMac()
         ShareTarget.remove(getApplication())
         pairingModeState.value = null
         paired.value = false
+    }
+
+    /** Drops what was waiting for the Mac paired until now, so the next one never gets it. */
+    private fun forgetMac() {
+        FileTransfers.resetForUnpair(getApplication())
+        ModeSync.setPending(getApplication(), false)
     }
 
     private fun readPairingMode(): PairingMode? =
