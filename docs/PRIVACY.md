@@ -40,4 +40,5 @@ each other directly over your local network, or through a relay you run yourself
 
 Unpairing on the Mac forgets the paired phone's key and moves the Mac to a new relay room, so the
 old phone can no longer reach it. To remove everything from the Mac, also delete
-`~/Library/Application Support/Droidtosh`.
+`~/Library/Application Support/Droidtosh`, `~/Library/Logs/Droidtosh` and
+`~/Library/Caches/Droidtosh`, and run `defaults delete dev.southstar21.droidtosh.mac` in Terminal.
