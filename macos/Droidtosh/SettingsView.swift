@@ -65,7 +65,8 @@ struct SettingsPane: View {
 
 private struct GeneralSettings: View {
     @ObservedObject var model: AppModel
-    @AppStorage("launch-at-login") private var launchAtLogin = false
+    /// What macOS says, not a saved copy: System Settings can change it too.
+    @State private var launchAtLogin = Self.opensAtLogin
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -85,10 +86,13 @@ private struct GeneralSettings: View {
                 .padding(.vertical, 4)
             }
             Section {
-                Toggle("Open Droidtosh at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in
-                        applyLaunchAtLogin(enabled)
-                    }
+                Toggle("Open Droidtosh at login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { applyLaunchAtLogin($0) }
+                ))
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    launchAtLogin = Self.opensAtLogin
+                }
             } footer: {
                 Text("It lives in the menu bar and keeps your phone connected in the background.")
                     .settingsFooter()
@@ -133,6 +137,8 @@ private struct GeneralSettings: View {
         }
     }
 
+    private static var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
     private func applyLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -141,8 +147,13 @@ private struct GeneralSettings: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            DebugLog.log("settings: open at login failed: \(error)")
         }
+        // Switched off in System Settings earlier: only the user can allow it again, there.
+        if enabled, SMAppService.mainApp.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        launchAtLogin = Self.opensAtLogin
     }
 }
 

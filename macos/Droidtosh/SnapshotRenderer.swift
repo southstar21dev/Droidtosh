@@ -74,7 +74,6 @@ enum SnapshotRenderer {
             "files-receive-enabled": true,
             "device-battery-in-menu-bar": true,
             "device-low-battery-alerts": true,
-            "launch-at-login": true,
             "device-find-supported": !relayHost.isEmpty && !fingerprint.isEmpty,
         ], forName: UserDefaults.argumentDomain)
         return AppModel()
