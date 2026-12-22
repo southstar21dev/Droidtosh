@@ -1,15 +1,14 @@
 package dev.southstar21.droidtosh.clipboard
 
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -49,11 +48,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import dev.southstar21.droidtosh.transport.ConnectionService
 import dev.southstar21.droidtosh.transport.ConnectionState
-import dev.southstar21.droidtosh.transport.TransportHub
 import dev.southstar21.droidtosh.ui.theme.DroidIcons
 import dev.southstar21.droidtosh.ui.theme.DroidtoshTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * "Send clipboard": Android only lets the focused app read the clipboard, so this screen opens for a
@@ -64,11 +65,9 @@ class SendClipboardActivity : ComponentActivity() {
     private sealed interface Phase {
         data object Opening : Phase
         data object Sending : Phase
-        data class Done(val result: Result) : Phase
+        data class Done(val result: ClipboardSendResult) : Phase
         data object Closing : Phase
     }
-
-    enum class Result { SENT_TEXT, SENT_IMAGE, QUEUED, NOTHING, NOT_CONNECTED }
 
     private val phase = mutableStateOf<Phase>(Phase.Opening)
     private var dispatched = false
@@ -110,26 +109,17 @@ class SendClipboardActivity : ComponentActivity() {
         // The clipboard is readable only now that this window has focus.
         dispatched = true
         phase.value = Phase.Sending
-        val result = send()
-        handler.postDelayed({
-            if (phase.value == Phase.Sending) phase.value = Phase.Done(result)
-        }, SENDING_MS)
-        handler.postDelayed(::close, SENDING_MS + RESULT_MS)
-    }
-
-    private fun send(): Result {
-        val description = getSystemService(ClipboardManager::class.java).primaryClipDescription
-        val isImage = description?.hasMimeType("image/*") == true &&
-            !description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)
-        val connected = TransportHub.isConnected.value
         val manager = ClipboardSyncManager(applicationContext, isEnabled = { true })
-        if (!manager.sendCurrentClipboard()) return Result.NOTHING
-        return when {
-            connected && isImage -> Result.SENT_IMAGE
-            connected -> Result.SENT_TEXT
-            // Text waits in the outbox for the next session; an image does not.
-            isImage -> Result.NOT_CONNECTED
-            else -> Result.QUEUED
+        val sending = manager.sendCurrentClipboard()
+        val startedAt = SystemClock.uptimeMillis()
+        // An image takes as long as it takes; the card says "Sending" until its outcome is known.
+        lifecycleScope.launch {
+            val result = sending.await()
+            delay(SENDING_MS - (SystemClock.uptimeMillis() - startedAt))
+            if (phase.value != Phase.Sending) return@launch
+            phase.value = Phase.Done(result)
+            delay(RESULT_MS)
+            close()
         }
     }
 
@@ -217,13 +207,13 @@ class SendClipboardActivity : ComponentActivity() {
                                             modifier = Modifier.size(44.dp),
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         )
-                                        Result.SENT_TEXT, Result.SENT_IMAGE, Result.QUEUED -> Icon(
+                                        ClipboardSendResult.SENT_TEXT, ClipboardSendResult.SENT_IMAGE, ClipboardSendResult.QUEUED -> Icon(
                                             Icons.Default.Check,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.size(36.dp),
                                         )
-                                        Result.NOTHING, Result.NOT_CONNECTED -> Icon(
+                                        else -> Icon(
                                             DroidIcons.Clipboard,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -265,21 +255,24 @@ class SendClipboardActivity : ComponentActivity() {
             }
         }
 
-        private fun title(result: Result?, macName: String): String = when (result) {
+        private fun title(result: ClipboardSendResult?, macName: String): String = when (result) {
             null -> "Sending clipboard"
-            Result.SENT_TEXT, Result.SENT_IMAGE -> "Sent to $macName"
-            Result.QUEUED -> "Will send when connected"
-            Result.NOTHING -> "Nothing to send"
-            Result.NOT_CONNECTED -> "Not connected"
+            ClipboardSendResult.SENT_TEXT, ClipboardSendResult.SENT_IMAGE -> "Sent to $macName"
+            ClipboardSendResult.QUEUED -> "Waiting for your Mac"
+            ClipboardSendResult.NOTHING -> "Nothing to send"
+            ClipboardSendResult.TOO_LARGE, ClipboardSendResult.UNREADABLE -> "Not sent"
+            ClipboardSendResult.NOT_CONNECTED -> "Not connected"
         }
 
-        private fun detail(result: Result?): String? = when (result) {
+        private fun detail(result: ClipboardSendResult?): String? = when (result) {
             null -> null
-            Result.SENT_TEXT -> "Text copied on the Mac"
-            Result.SENT_IMAGE -> "Image copied on the Mac"
-            Result.QUEUED -> "The text goes to the Mac when it reconnects"
-            Result.NOTHING -> "The clipboard is empty, or holds something private"
-            Result.NOT_CONNECTED -> "Images can only be sent while the Mac is connected"
+            ClipboardSendResult.SENT_TEXT -> "Text copied on the Mac"
+            ClipboardSendResult.SENT_IMAGE -> "Image copied on the Mac"
+            ClipboardSendResult.QUEUED -> "The text goes if the Mac reconnects within 2 minutes"
+            ClipboardSendResult.NOTHING -> "The clipboard is empty, or holds something private"
+            ClipboardSendResult.TOO_LARGE -> "What you copied is too large"
+            ClipboardSendResult.UNREADABLE -> "The image couldn't be read"
+            ClipboardSendResult.NOT_CONNECTED -> "Try again when your Mac is connected"
         }
     }
 }

@@ -10,6 +10,9 @@ import dev.southstar21.droidtosh.files.ShareUriFilter
 import dev.southstar21.droidtosh.link.LinkPolicy
 import dev.southstar21.droidtosh.link.Links
 import dev.southstar21.droidtosh.sharing.ShareTarget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class SendToMacActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,9 +45,24 @@ class SendToMacActivity : Activity() {
         }
         val manager = ClipboardSyncManager(applicationContext, isEnabled = { true })
         if (uri != null) {
-            if (ShareUriFilter.isAllowed(uri, packageName)) manager.sendSharedImage(uri)
+            if (!ShareUriFilter.isAllowed(uri, packageName)) return report(ClipboardSendResult.UNREADABLE)
+            val sending = manager.sendSharedImage(uri)
+            // Outlives this activity, which closes at once.
+            CoroutineScope(Dispatchers.Main).launch { report(sending.await()) }
         } else if (text != null) {
-            manager.sendSharedText(text)
+            report(manager.sendSharedText(text))
         }
+    }
+
+    private fun report(result: ClipboardSendResult) {
+        val message = when (result) {
+            ClipboardSendResult.SENT_TEXT -> R.string.share_text_sent
+            ClipboardSendResult.SENT_IMAGE -> R.string.share_image_sent
+            ClipboardSendResult.QUEUED -> R.string.share_text_queued
+            ClipboardSendResult.TOO_LARGE -> R.string.share_too_large
+            ClipboardSendResult.UNREADABLE, ClipboardSendResult.NOTHING -> R.string.share_unreadable
+            ClipboardSendResult.NOT_CONNECTED -> R.string.share_not_connected
+        }
+        Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
     }
 }
