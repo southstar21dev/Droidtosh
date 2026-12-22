@@ -819,7 +819,7 @@ public final class FileTransferEngine {
             do {
                 try Quarantine.apply(to: destination)
             } catch {
-                onLog?("file: could not quarantine \(destination.lastPathComponent): \(error)")
+                onLog?("file: could not quarantine \(transfer.snapshot.id): \((error as NSError).code)")
             }
             if transfer.modifiedAtMs > 0 {
                 let date = Date(timeIntervalSince1970: TimeInterval(transfer.modifiedAtMs) / 1000)

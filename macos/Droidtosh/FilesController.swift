@@ -130,7 +130,7 @@ final class FilesController: ObservableObject {
                     case .tooLarge?: reason = "Files are limited to 2 GB."
                     default: reason = "The file couldn't be read."
                     }
-                    DebugLog.log("file: not sending \(url.lastPathComponent): \(error)")
+                    DebugLog.log("file: not sending a file: \(DebugLog.reason(error))")
                     DispatchQueue.main.async {
                         self?.presenter.postLocal(
                             title: "Can't send \(url.lastPathComponent)",
@@ -154,13 +154,13 @@ final class FilesController: ObservableObject {
             id: id, direction: .outgoing, name: name, size: 0, transferred: 0,
             phase: .compressing, savedName: nil, localURL: folder
         )])
-        DebugLog.log("file: zipping \(folder.lastPathComponent)")
+        DebugLog.log("file: zipping a folder")
         zipQueue.async { [weak self, queue, state, zipDirectory] in
             let archive: URL
             do {
                 archive = try FolderArchive.zip(folder: folder, temporaryDirectory: zipDirectory, isCancelled: { flag.isCancelled })
             } catch {
-                DebugLog.log("file: not sending folder \(folder.lastPathComponent): \(error)")
+                DebugLog.log("file: not sending a folder: \(DebugLog.reason(error))")
                 let phase: FileTransferSnapshot.Phase
                 switch error as? FileTransferError {
                 case .cancelled?: phase = .cancelled("user")
@@ -179,7 +179,7 @@ final class FilesController: ObservableObject {
                         // From here the engine reports it under the same id, and deletes the archive.
                         try state.engine.enqueue(fileAt: archive, name: name, id: id, removingWhenFinished: archive.deletingLastPathComponent())
                     } catch {
-                        DebugLog.log("file: not sending \(name): \(error)")
+                        DebugLog.log("file: not sending a zipped folder: \(DebugLog.reason(error))")
                         phase = .failed(error as? FileTransferError == .tooLarge ? "zip_too_large" : "unreadable")
                     }
                 }

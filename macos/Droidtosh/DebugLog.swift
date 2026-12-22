@@ -1,3 +1,5 @@
+import CryptoKit
+import DroidsyncKit
 import Foundation
 
 /// Appends to ~/Library/Logs/Droidtosh/debug.log, which only this user can read.
@@ -13,6 +15,22 @@ enum DebugLog {
     static var fileURL: URL { url }
     static var rotatedFileURL: URL { rotatedURL }
     private static let queue = DispatchQueue(label: "dev.southstar21.droidtosh.debuglog")
+
+    /// A short stand-in for an id in the log. Notification keys carry the app's own tag, often a phone
+    /// number or a chat, and the log is something people share.
+    static func tag(_ id: String) -> String {
+        SHA256.hash(data: Data(id.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// An error without its text, which can name the file.
+    static func reason(_ error: Error) -> String {
+        if let error = error as? FileTransferError {
+            if case .compressionFailed = error { return "compressionFailed" }
+            return "\(error)"
+        }
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
+    }
 
     static func log(_ message: String) {
         let line = "[\(Date())] \(message)\n"
@@ -32,8 +50,9 @@ enum DebugLog {
                 fileManager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
             guard let handle = try? FileHandle(forWritingTo: url) else { return }
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
+            // The throwing calls: the older ones raise an exception on a full disk.
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data(line.utf8))
             try? handle.close()
         }
     }
