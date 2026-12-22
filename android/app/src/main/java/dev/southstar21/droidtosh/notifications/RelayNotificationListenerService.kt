@@ -150,7 +150,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val notification = sbn.notification
-        android.util.Log.d("DroidsyncCalls", "posted pkg=${sbn.packageName} key=${sbn.key} category=${notification.category}")
+        android.util.Log.d("DroidsyncCalls", "posted pkg=${sbn.packageName} category=${notification.category}")
         val signal = callClassifier.classify(sbn.packageName, notification, answeredCall = sbn.key in voipActive)
         if (signal != null) {
             Diagnostics.recorder.onNotificationVoip()
@@ -295,7 +295,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
     private fun endVoipCall(key: String) {
         val signal = voipCalls.remove(key) ?: return
         val startedAtMs = voipStartedAt.remove(key) ?: 0L
-        android.util.Log.d("DroidsyncCalls", "voip call removed key=$key")
+        android.util.Log.d("DroidsyncCalls", "voip call removed")
         val wasActive = voipActive.remove(key)
         if (wasActive) {
             sendCallState(
@@ -334,7 +334,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
     }
 
     private fun handleVoipCallPosted(key: String, signal: VoipCallSignal) {
-        android.util.Log.d("DroidsyncCalls", "voip call posted key=$key phase=${if (signal.isOngoing) "active" else "ringing"} actions=${signal.actionIndices}")
+        android.util.Log.d("DroidsyncCalls", "voip call posted pkg=${signal.packageName} phase=${if (signal.isOngoing) "active" else "ringing"} actions=${signal.actionIndices}")
         var effective = signal
         val previous = voipCalls[key]
         if (effective.title.isEmpty() && previous?.title?.isNotEmpty() == true) {
@@ -397,7 +397,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
         contactName: String,
         startedAtMs: Long = 0L,
     ) {
-        android.util.Log.d("DroidsyncCalls", "send state id=$callId pkg=$packageName phase=$phase")
+        android.util.Log.d("DroidsyncCalls", "send state pkg=$packageName phase=$phase")
         TransportHub.send(newEnvelope {
             setCallState(
                 CallState.newBuilder()
@@ -421,22 +421,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
             CallActionType.CALL_ACTION_END -> VoipAction.END
             else -> null
         }
-        val acceptIndex = signal?.actionIndices?.get(VoipAction.ACCEPT)
-        val fallbackIndex = signal?.actions?.indices?.firstOrNull { it != acceptIndex }
-        val index = signal?.let { active ->
-            when (role) {
-                null -> null
-                VoipAction.ACCEPT -> active.actionIndices[VoipAction.ACCEPT]
-                VoipAction.DECLINE ->
-                    active.actionIndices[VoipAction.DECLINE]
-                        ?: active.actionIndices[VoipAction.END]
-                        ?: fallbackIndex
-                VoipAction.END ->
-                    active.actionIndices[VoipAction.END]
-                        ?: active.actionIndices[VoipAction.DECLINE]
-                        ?: fallbackIndex
-            }
-        }
+        val index = role?.let { signal?.actionIndex(it) }
         val outcome = if (signal == null) {
             ActionOutcome(false, "call_not_found", "call is no longer active")
         } else if (index == null) {

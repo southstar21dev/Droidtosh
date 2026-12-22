@@ -1,6 +1,7 @@
 package dev.southstar21.droidtosh.calls
 
 import android.app.Notification
+import android.app.PendingIntent
 import dev.southstar21.droidtosh.protocol.v1.CallPhase
 
 data class VoipCallSignal(
@@ -10,7 +11,17 @@ data class VoipCallSignal(
     val actions: List<Notification.Action>,
     val actionIndices: Map<VoipAction, Int>,
     val isOngoing: Boolean,
-)
+) {
+    /**
+     * The button that does [role], or null when none is known to. Never a guess: pressing the wrong
+     * one could answer a call the user meant to decline.
+     */
+    fun actionIndex(role: VoipAction): Int? = when (role) {
+        VoipAction.ACCEPT -> actionIndices[VoipAction.ACCEPT]
+        VoipAction.DECLINE -> actionIndices[VoipAction.DECLINE] ?: actionIndices[VoipAction.END]
+        VoipAction.END -> actionIndices[VoipAction.END] ?: actionIndices[VoipAction.DECLINE]
+    }
+}
 
 class CallNotificationClassifier(
     private val matcher: VoipActionMatcher,
@@ -29,13 +40,14 @@ class CallNotificationClassifier(
             return null
         }
         val actions = notification.actions.orEmpty().toList()
-        android.util.Log.d("DroidsyncCalls", "classify pkg=$packageName category=${notification.category} actions=${actions.map { it.title }}")
+        // No titles: a button can carry a code or a name, and this log is part of shared diagnostics.
+        android.util.Log.d("DroidsyncCalls", "classify pkg=$packageName category=${notification.category} actions=${actions.size}")
         val isCategoryCall = notification.category == Notification.CATEGORY_CALL
         val matches = matcher.match(
             packageName,
             actions,
             allowGeneric = isCategoryCall || matcher.hasProfile(packageName),
-        )
+        ) + callStyleActions(notification, actions)
         val hasAnswerAndDecline =
             matches.containsKey(VoipAction.ACCEPT) &&
                 (matches.containsKey(VoipAction.DECLINE) || matches.containsKey(VoipAction.END))
@@ -64,6 +76,19 @@ class CallNotificationClassifier(
         )
     }
 
+    /**
+     * The buttons a CallStyle notification declares itself, whatever language they are in. They win over
+     * the title tables, which only know some languages.
+     */
+    private fun callStyleActions(
+        notification: Notification,
+        actions: List<Notification.Action>,
+    ): Map<VoipAction, Int> = CALL_STYLE_INTENTS.mapNotNull { (role, extra) ->
+        val intent = notification.extras.getParcelable(extra, PendingIntent::class.java) ?: return@mapNotNull null
+        val index = actions.indexOfFirst { it.actionIntent == intent }
+        if (index >= 0) role to index else null
+    }.toMap()
+
     /** A ringing call without the usual buttons still rings full screen or uses CallStyle. */
     private fun looksLikeLiveCall(notification: Notification, matches: Map<VoipAction, Int>): Boolean {
         // Not DECLINE alone: the generic table reads "Dismiss" as decline, and a missed call has one.
@@ -74,6 +99,12 @@ class CallNotificationClassifier(
     }
 
     companion object {
+        private val CALL_STYLE_INTENTS = listOf(
+            VoipAction.ACCEPT to Notification.EXTRA_ANSWER_INTENT,
+            VoipAction.DECLINE to Notification.EXTRA_DECLINE_INTENT,
+            VoipAction.END to Notification.EXTRA_HANG_UP_INTENT,
+        )
+
         /** Notification.EXTRA_CALL_TYPE and its values (API 31), spelled out so older SDKs compile. */
         private const val EXTRA_CALL_TYPE = "android.callType"
         private const val CALL_TYPE_UNKNOWN = 0

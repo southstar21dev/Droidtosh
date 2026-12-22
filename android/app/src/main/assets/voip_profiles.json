@@ -1,8 +1,8 @@
 {
   "generic": {
-    "accept": ["answer", "accept", "接听", "annehmen", "répondre", "contestar", "rispondi", "ответить", "принять", "cavab", "qəbul", "yanıtla", "kabul", "پاسخ", "відповісти", "απάντηση", "atender"],
-    "decline": ["decline", "reject", "dismiss", "ablehnen", "refuser", "rechazar", "rifiuta", "отклонить", "rədd", "imtina", "reddet", "رفض", "رد کردن", "відхилити", "απόρριψη", "recusar"],
-    "end": ["end", "end call", "hang up", "hangup", "auflegen", "raccrocher", "colgar", "结束通话", "chiudi", "завершить", "положить трубку", "dayandır", "sonlandır", "kapat", "إنهاء", "پایان", "завершити", "τερματισμός", "encerrar"]
+    "accept": ["answer", "accept", "接听", "annehmen", "répondre", "contestar", "rispondi", "ответить", "принять", "cavab", "qəbul", "yanıtla", "kabul", "پاسخ", "відповісти", "απάντηση", "atender", "応答", "응답", "beantwoorden", "odbierz", "jawab"],
+    "decline": ["decline", "reject", "dismiss", "ablehnen", "refuser", "rechazar", "rifiuta", "отклонить", "rədd", "imtina", "reddet", "رفض", "رد کردن", "відхилити", "απόρριψη", "recusar", "拒绝", "拒接", "拒否", "거절", "weigeren", "odrzuć", "tolak"],
+    "end": ["end", "end call", "hang up", "hangup", "auflegen", "raccrocher", "colgar", "结束通话", "chiudi", "завершить", "положить трубку", "dayandır", "sonlandır", "kapat", "إنهاء", "پایان", "завершити", "τερματισμός", "encerrar", "挂断", "切断", "종료", "ophangen", "rozłącz", "akhiri"]
   },
   "profiles": [
     {
