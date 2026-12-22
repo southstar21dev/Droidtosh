@@ -450,6 +450,7 @@ internal fun UpdatesGroup(ui: DroidUiState, actions: AppActions) {
                             stringResource(R.string.update_downloading, (update.progress * 100).roundToInt())
                         is UpdateState.ReadyToInstall, is UpdateState.Installing ->
                             stringResource(R.string.update_installing)
+                        is UpdateState.NeedsConfirmation -> stringResource(R.string.update_confirm_text)
                         is UpdateState.Failed -> stringResource(R.string.update_retry_summary, update.message)
                         else -> stringResource(R.string.update_install_summary)
                     }

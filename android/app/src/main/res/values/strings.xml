@@ -37,6 +37,12 @@
     <!-- Files -->
     <string name="share_clipboard_off">Clipboard sync is off. Turn it on in Droidtosh to send.</string>
     <string name="share_clipboard_label">Send to Mac</string>
+    <string name="share_text_sent">Text sent to your Mac</string>
+    <string name="share_text_queued">Your Mac isn\'t connected. The text goes if it reconnects within 2 minutes.</string>
+    <string name="share_image_sent">Image sent to your Mac</string>
+    <string name="share_not_connected">Not sent: your Mac isn\'t connected</string>
+    <string name="share_too_large">Not sent: it is too large</string>
+    <string name="share_unreadable">Not sent: it couldn\'t be read</string>
     <string name="share_link_sent">Link sent to your Mac</string>
     <string name="share_link_failed">Couldn\'t send the link. Is your Mac connected?</string>
     <string name="links_channel">Links from your Mac</string>
@@ -281,6 +287,8 @@
     <string name="update_install_summary">Downloads the update; Android may ask you to confirm</string>
     <string name="update_downloading">Downloading… %1$d%%</string>
     <string name="update_installing">Installing…</string>
+    <string name="update_confirm_title">Finish updating to %1$s</string>
+    <string name="update_confirm_text">Tap to confirm the install</string>
     <string name="update_retry_summary">%1$s, tap to try again</string>
     <string name="update_beta">Receive beta versions</string>
     <string name="update_beta_summary">Get pre-releases early; they may be less stable</string>

@@ -63,6 +63,7 @@ data class DroidUiState(
             is UpdateState.Downloading -> state.version
             is UpdateState.ReadyToInstall -> state.version
             is UpdateState.Installing -> state.version
+            is UpdateState.NeedsConfirmation -> state.version
             is UpdateState.Failed -> state.available?.version
             UpdateState.Idle, UpdateState.Checking, UpdateState.UpToDate -> null
         }
@@ -74,6 +75,7 @@ data class DroidUiState(
             val offered = when (val state = update) {
                 is UpdateState.Available -> state.version
                 is UpdateState.ReadyToInstall -> state.version
+                is UpdateState.NeedsConfirmation -> state.version
                 is UpdateState.Failed -> state.available?.version
                 else -> null
             }
