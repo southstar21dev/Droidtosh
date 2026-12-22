@@ -64,7 +64,7 @@ object Links {
             Diagnostics.recorder.onInfo("link from Mac rejected")
             return
         }
-        Diagnostics.recorder.onInfo("link from Mac: ${link.display}")
+        Diagnostics.recorder.onInfo(if (link is LinkPolicy.Tel) "phone number from Mac" else "link from Mac")
         post(context, link)
     }
 

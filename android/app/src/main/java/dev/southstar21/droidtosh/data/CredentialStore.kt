@@ -58,7 +58,7 @@ class CredentialStore(private val context: Context) {
     /** True after a stored pairing from an older app version was discarded; cleared by [save]. */
     fun repairNeeded(): Boolean = meta.getBoolean(KEY_REPAIR_NEEDED, false)
 
-    fun save(credentials: PairingCredentials) {
+    fun save(credentials: PairingCredentials) = synchronized(LOCK) {
         meta.edit().remove(KEY_REPAIR_NEEDED).apply()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
@@ -82,7 +82,9 @@ class CredentialStore(private val context: Context) {
      * Returns null when nothing usable is stored. Only data that can never decrypt is wiped; other
      * Keystore errors throw [CredentialsUnavailableException] so a hiccup doesn't silently unpair.
      */
-    fun load(): PairingCredentials? {
+    fun load(): PairingCredentials? = synchronized(LOCK) { loadLocked() }
+
+    private fun loadLocked(): PairingCredentials? {
         val iv = preferences.getString(KEY_IV, null) ?: return null
         val ciphertext = preferences.getString(KEY_PAYLOAD, null) ?: return null
         return try {
@@ -154,7 +156,7 @@ class CredentialStore(private val context: Context) {
         return true
     }
 
-    fun clear() {
+    fun clear() = synchronized(LOCK) {
         preferences.edit().clear().apply()
     }
 
@@ -176,6 +178,8 @@ class CredentialStore(private val context: Context) {
     }
 
     internal companion object {
+        /** One lock for every instance: the IV and the ciphertext are read and written as a pair. */
+        private val LOCK = Any()
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_ALIAS = "droidsync-credentials"
         const val KEY_IV = "iv"

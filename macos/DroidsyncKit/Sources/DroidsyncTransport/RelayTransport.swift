@@ -78,6 +78,10 @@ public final class RelayTransport {
     private var sslContext: NIOSSLContext?
     private var relayClientContext: NIOSSLContext?
     private var pinnedRelayFingerprint: String?
+    /// Seen on this connection and not pinned yet; see `confirmLearnedFingerprintLocked`.
+    private var learnedFingerprint: String?
+    /// The relay connection (by generation) that carried a phone session; its close is expected.
+    private var pairedGeneration: UInt64?
     private var authenticatedChannel: Channel?
     private var authenticatedPath: SessionPath?
     private var negotiation: Negotiation?
@@ -302,6 +306,7 @@ public final class RelayTransport {
         reconnectScheduled = false
         attemptConcluded = false
         postPairedLeftover = nil
+        learnedFingerprint = nil
         if group == nil {
             group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         }
@@ -366,6 +371,12 @@ public final class RelayTransport {
         bootstrap.connect(host: relay.host, port: Int(relay.port)).whenComplete { [weak self] result in
             self?.queue.async { self?.handleConnectResult(result, generation: gen) }
         }
+        // The connect timeout covers TCP only: a host that accepts and then stays silent in the TLS
+        // handshake would otherwise hold the attempt for good.
+        queue.asyncAfter(deadline: .now() + Self.joinTimeout) { [weak self] in
+            guard let self, gen == self.generation, self.relayState == .connecting else { return }
+            self.concludeAttemptLocked(with: "relay didn't answer")
+        }
     }
 
     enum RelayCertificateOutcome: Equatable {
@@ -406,16 +417,25 @@ public final class RelayTransport {
         case .matched:
             break
         case .learned(let fingerprint):
-            diagnostics.recordEvent(.certificate, "pinned relay certificate \(DiagnosticsRedaction.short(fingerprint)) on first use")
-            pinnedRelayFingerprint = fingerprint
-            let callback = onRelayFingerprintLearned
-            DispatchQueue.main.async { callback?(fingerprint) }
+            learnedFingerprint = fingerprint
         case .mismatch(let fingerprint):
             diagnostics.recordEvent(.certificate, "relay presented \(DiagnosticsRedaction.short(fingerprint)), not the pinned certificate")
             haltLocked(.relayCertificateMismatch(fingerprint))
         case .missing:
             concludeAttemptLocked(with: "relay sent no certificate")
         }
+    }
+
+    /// Pins the certificate seen on this connection. Only once the relay has kept the connection for a
+    /// moment after the join line: some other TLS server on that address (a wrong port, a hotel's login
+    /// page) answers or hangs up, and pinning its certificate would lock the real relay out.
+    private func confirmLearnedFingerprintLocked() {
+        guard let fingerprint = learnedFingerprint else { return }
+        learnedFingerprint = nil
+        diagnostics.recordEvent(.certificate, "pinned relay certificate \(DiagnosticsRedaction.short(fingerprint)) on first use")
+        pinnedRelayFingerprint = fingerprint
+        let callback = onRelayFingerprintLearned
+        DispatchQueue.main.async { callback?(fingerprint) }
     }
 
     /// Stops this transport for good: retrying can't help until the user changes settings.
@@ -440,6 +460,8 @@ public final class RelayTransport {
         return context
     }
 
+    static let joinTimeout: TimeInterval = 15
+    static let pinDelay: TimeInterval = 1
     static let keepaliveIdleSeconds: CInt = 30
     static let keepaliveIntervalSeconds: CInt = 10
     static let keepaliveProbeCount: CInt = 3
@@ -486,6 +508,10 @@ public final class RelayTransport {
             if relayState == .connecting {
                 setRelayStateLocked(.waitingForPhone)
             }
+            queue.asyncAfter(deadline: .now() + Self.pinDelay) { [weak self] in
+                guard let self, gen == self.generation, !self.attemptConcluded else { return }
+                self.confirmLearnedFingerprintLocked()
+            }
         case .failure(let error):
             concludeAttemptLocked(with: String(describing: error))
         }
@@ -502,6 +528,7 @@ public final class RelayTransport {
         postPairedLeftover = leftover.readableBytes > 0 ? leftover : nil
         lastPostPairedLeftover = postPairedLeftover.map { Data($0.readableBytesView) }
         reconnectAttempt = 0
+        confirmLearnedFingerprintLocked()
         setRelayStateLocked(.waitingForPhone)
         installSessionPipeline(on: channel, joinHandler: joinHandler, generation: gen)
     }
@@ -622,6 +649,8 @@ public final class RelayTransport {
         negotiation = session.negotiation
         if session.path == .local {
             diagnostics.recordEvent(.state, "phone authenticated on the local network")
+        } else {
+            pairedGeneration = gen
         }
         guard session.negotiation.supports(ProtocolV2.Capability.reliable) else {
             completeAuthenticationLocked(session)
@@ -909,6 +938,14 @@ public final class RelayTransport {
 
     private func handleChannelClosed(_ channel: Channel, generation gen: UInt64) {
         guard gen == generation, started, !suspended, !stopped, !attemptConcluded else { return }
+        guard pairedGeneration != gen else {
+            // The relay closes the connection with every session that ends: join again, no failure.
+            attemptConcluded = true
+            self.channel = nil
+            setRelayStateLocked(.connecting)
+            scheduleReconnectLocked()
+            return
+        }
         concludeAttemptLocked(with: "relay connection closed")
     }
 

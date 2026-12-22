@@ -245,10 +245,12 @@ final class ConnectionController: ObservableObject {
     }
 
     /// Clears the paired device and re-joins with the current settings (the room token has
-    /// already been regenerated). The phone is marked disconnected without the disconnect hook.
+    /// already been regenerated). Ends the session first, so the disconnect hook runs and nothing still
+    /// queued for this phone reaches the next one.
     func resetForUnpair() {
         connectedDevice = nil
-        phoneConnected = false
+        tearDownRelayTransport()
+        reliableStream.discardPending()
         activeConfig = nil
         applyRelaySettings()
     }
@@ -462,6 +464,8 @@ final class ConnectionController: ObservableObject {
 
     private func handleNetworkPathChange() {
         DebugLog.log("relay: network path changed")
+        // The pairing code carries this Mac's local address.
+        onPairingInputsChanged?()
         relayTransport?.reconnectIfIdle()
     }
 
@@ -478,6 +482,12 @@ final class ConnectionController: ObservableObject {
 
     /// The status line to show: the cause when there is one, else the raw status text.
     var statusHeadline: String { disconnectCause?.headline ?? statusText }
+
+    /// The relay took this Mac's join line.
+    var relayReachable: Bool {
+        guard activeConfig?.relay != nil else { return false }
+        return transportState == .waitingForPhone || (transportState == .connected && sessionPath == .relay)
+    }
 
     /// The short connected line: how the phone is reached, without names that truncate.
     var connectedPathText: String {

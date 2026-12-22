@@ -65,6 +65,34 @@ jobs:
         working-directory: macos/DroidsyncKit
         run: swift test
 
+  macos-app:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Package.resolved pins swift-collections 1.7.1, which needs Swift tools 6.2. An older Xcode
+      # silently resolves 1.6.0 instead and rewrites Package.resolved.
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - run: echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+      # The same version and checksum as release.yml.
+      - name: Install XcodeGen
+        env:
+          XCODEGEN_VERSION: 2.48.0
+          XCODEGEN_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+      # Signed ad hoc: the release certificate stays with the release workflow.
+      - name: Build
+        working-directory: macos
+        run: |
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          xcodebuild -project Droidtosh.xcodeproj -scheme Droidtosh -configuration Release \
+            -derivedDataPath build/ci CODE_SIGN_IDENTITY=- build
+
   verify-generated:
     runs-on: macos-26
     steps:

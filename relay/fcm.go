@@ -39,9 +39,10 @@ func NewFCMNotifier(cfg FCMConfig) (FCMNotifier, error) {
 	}
 	// The token source uses the http.Client in its context for every refresh.
 	tokenCtx := context.WithValue(context.Background(), oauth2.HTTPClient, &http.Client{Timeout: fcmHTTPTimeout})
-	creds, err := google.CredentialsFromJSON(
+	creds, err := google.CredentialsFromJSONWithType(
 		tokenCtx,
 		cfg.ServiceAccountJSON,
+		google.ServiceAccount,
 		"https://www.googleapis.com/auth/firebase.messaging",
 	)
 	if err != nil {

@@ -3,6 +3,8 @@ package dev.southstar21.droidtosh.transport
 import dev.southstar21.droidtosh.protocol.v1.Envelope
 import dev.southstar21.droidtosh.protocol.v1.Envelope.PayloadCase
 import dev.southstar21.droidtosh.protocol.v1.Resume
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import java.util.UUID
 
 /**
@@ -37,6 +39,11 @@ class ReliableStream(
     private var nextSeq = 0L
     private val outbox = ArrayDeque<Entry>()
     private var outboxBytes = 0L
+
+    /** Envelopes someone waits on: the instance passed to [prepareOutgoing], and its seq once stamped. */
+    private class Watch(val envelope: Envelope, val acked: CompletableDeferred<Unit>, var seq: Long = 0L)
+
+    private val watches = mutableListOf<Watch>()
 
     private var peerStreamId: String? = null
     private var lastProcessed = 0L
@@ -78,6 +85,7 @@ class ReliableStream(
             nextSeq += 1
             builder.setSeq(nextSeq)
             val stamped = builder.build()
+            watches.firstOrNull { it.envelope === envelope }?.seq = nextSeq
             remember(stamped)
             ackPendingSince = null
             return stamped
@@ -142,9 +150,18 @@ class ReliableStream(
         return clock() - since >= ackDelayMs
     }
 
-    /** Whether an envelope with [payload] is still waiting for the peer's acknowledgement. */
+    /**
+     * Completes when the peer acknowledges [envelope]. Call it before sending, with the very instance that
+     * is sent, and [unwatch] it afterwards.
+     */
     @Synchronized
-    fun hasUnacked(payload: PayloadCase): Boolean = outbox.any { it.envelope.payloadCase == payload }
+    fun watch(envelope: Envelope): Deferred<Unit> =
+        CompletableDeferred<Unit>().also { watches += Watch(envelope, it) }
+
+    @Synchronized
+    fun unwatch(envelope: Envelope) {
+        watches.removeAll { it.envelope === envelope }
+    }
 
     @Synchronized
     fun stats(): Stats = Stats(outbox.size, evicted, expired, gaps, duplicates, retransmits)
@@ -161,6 +178,7 @@ class ReliableStream(
 
     private fun trimAcked(ack: Long) {
         while (outbox.isNotEmpty() && outbox.first().envelope.seq <= ack) removeFirst()
+        watches.forEach { if (it.seq in 1..ack) it.acked.complete(Unit) }
     }
 
     private fun expire() {

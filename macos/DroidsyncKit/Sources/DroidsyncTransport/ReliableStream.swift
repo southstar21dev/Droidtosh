@@ -134,6 +134,15 @@ public final class ReliableStream {
         }
     }
 
+    /// Drops everything still waiting to be acknowledged (unpair): it was meant for the phone that
+    /// was paired, not for the next one.
+    public func discardPending() {
+        lock.withLock {
+            outbox.removeAll()
+            outboxBytes = 0
+        }
+    }
+
     /// Whether a reliable envelope matching `match` is still waiting for the peer's acknowledgement.
     public func hasPending(where match: (DSEnvelope) -> Bool) -> Bool {
         lock.withLock { outbox.contains { match($0.envelope) } }

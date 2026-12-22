@@ -7,18 +7,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 object TransportHub {
     // Inbound envelopes are routed into one bounded inbox per feature instead of a single broadcast,
     // so a slow feature only fills its own inbox. The reader doesn't suspend for unreliable envelopes: when
-    // an inbox is full they are dropped (reliable ones, seq > 0, wait for space via [dispatchAwait]) and counted (see [droppedInbound]). The clipboard inbox holds more than one
+    // an inbox is full they are dropped and counted (see [droppedInbound]). Reliable ones (seq > 0) wait
+    // for space via [dispatchAwait], as long as someone reads the inbox. The clipboard inbox holds more than one
     // maximum-size image transfer (32 MB / 256 KB chunks = 128 chunks + start/end), so a transfer is
     // never cut short just because the clipboard handler is busy decoding the previous one.
     // Inboxes buffer until their feature subscribes (e.g. the notification listener binding late), and
@@ -28,8 +34,13 @@ object TransportHub {
     private val drops: Map<InboundFeature, AtomicLong> =
         InboundFeature.entries.associateWith { AtomicLong() }
 
+    private val readers: Map<InboundFeature, AtomicInteger> =
+        InboundFeature.entries.associateWith { AtomicInteger() }
+
     /** Envelopes routed to [feature]. Each envelope is delivered to exactly one collector. */
     fun incoming(feature: InboundFeature): Flow<Envelope> = inboxes.getValue(feature).receiveAsFlow()
+        .onStart { readers.getValue(feature).incrementAndGet() }
+        .onCompletion { readers.getValue(feature).decrementAndGet() }
 
     /** Envelopes dropped so far because [feature]'s inbox was full. */
     fun droppedInbound(feature: InboundFeature): Long = drops.getValue(feature).get()
@@ -45,8 +56,10 @@ object TransportHub {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val outbound = Channel<Envelope>(capacity = 256)
 
-    private const val WRITE_GRACE_MS = 250L
-    private const val ACK_POLL_MS = 100L
+    private const val INBOX_POLL_MS = 20L
+
+    /** How long a full inbox with no reader may hold up the connection before its oldest envelope goes. */
+    private const val NO_READER_WAIT_MS = 1_000L
     private var writerJob: Job? = null
 
     @Volatile
@@ -175,14 +188,15 @@ object TransportHub {
      * Mac to acknowledge it. Returns false when there is no session or no acknowledgement came in time.
      */
     suspend fun sendAndAwaitAck(envelope: Envelope, timeoutMs: Long): Boolean {
-        if (client == null || !send(envelope)) return false
         val stream = reliable ?: return false
-        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-            // Give the writer a moment to stamp it; until then it is in neither the outbox nor acked.
-            kotlinx.coroutines.delay(WRITE_GRACE_MS)
-            while (stream.hasUnacked(envelope.payloadCase)) kotlinx.coroutines.delay(ACK_POLL_MS)
-            true
-        } ?: false
+        if (client == null) return false
+        val acked = stream.watch(envelope)
+        try {
+            if (!send(envelope)) return false
+            return withTimeoutOrNull(timeoutMs) { acked.await() } != null
+        } finally {
+            stream.unwatch(envelope)
+        }
     }
 
     /** Like [send], but waits for queue space instead of dropping, for multi-envelope transfers. */
@@ -203,21 +217,32 @@ object TransportHub {
     }
 
     /**
-     * Routes [envelope] to its feature's inbox without blocking. Returns false if it has no feature
-     * (connection-level payloads are handled by the session itself) or its inbox was full.
-     */
-    /**
      * Like [dispatch], but a reliable envelope (seq > 0, already counted towards our ack) waits for
-     * inbox space instead of being dropped.
+     * inbox space instead of being dropped. An inbox nobody reads (notifications without notification
+     * access) never gets space, so after [NO_READER_WAIT_MS] its oldest envelope makes room: waiting
+     * on would block the connection's reader for good.
      */
     suspend fun dispatchAwait(envelope: Envelope): Boolean {
         if (envelope.seq == 0L) return dispatch(envelope)
         val feature = InboundFeature.of(envelope) ?: return false
         Diagnostics.recorder.onInbound(feature)
-        inboxes.getValue(feature).send(envelope)
+        val inbox = inboxes.getValue(feature)
+        var waitedMs = 0L
+        while (!inbox.trySend(envelope).isSuccess) {
+            if (readers.getValue(feature).get() == 0 && waitedMs >= NO_READER_WAIT_MS) {
+                if (inbox.tryReceive().isSuccess) drops.getValue(feature).incrementAndGet()
+                continue
+            }
+            delay(INBOX_POLL_MS)
+            waitedMs += INBOX_POLL_MS
+        }
         return true
     }
 
+    /**
+     * Routes [envelope] to its feature's inbox without blocking. Returns false if it has no feature
+     * (connection-level payloads are handled by the session itself) or its inbox was full.
+     */
     fun dispatch(envelope: Envelope): Boolean {
         val feature = InboundFeature.of(envelope) ?: return false
         Diagnostics.recorder.onInbound(feature)

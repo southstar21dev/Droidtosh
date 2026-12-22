@@ -63,6 +63,7 @@ data class DroidUiState(
             is UpdateState.Downloading -> state.version
             is UpdateState.ReadyToInstall -> state.version
             is UpdateState.Installing -> state.version
+            is UpdateState.NeedsConfirmation -> state.version
             is UpdateState.Failed -> state.available?.version
             UpdateState.Idle, UpdateState.Checking, UpdateState.UpToDate -> null
         }
@@ -74,6 +75,7 @@ data class DroidUiState(
             val offered = when (val state = update) {
                 is UpdateState.Available -> state.version
                 is UpdateState.ReadyToInstall -> state.version
+                is UpdateState.NeedsConfirmation -> state.version
                 is UpdateState.Failed -> state.available?.version
                 else -> null
             }
@@ -102,15 +104,6 @@ data class DroidUiState(
                 if (BackgroundCheck.VendorBattery in failing) add(Issue.VendorBattery)
                 if (findEnabled && !fullScreenAllowed) add(Issue.FullScreenIntent)
             }
-        }
-
-    /** Optional extras that make features richer. */
-    val suggestions: List<Issue>
-        get() = buildList {
-            if (!permissions.callLog) add(Issue.CallLog)
-            if (!permissions.outgoingCalls) add(Issue.OutgoingCalls)
-            if (!permissions.contacts) add(Issue.Contacts)
-            if (!overlayAllowed) add(Issue.Overlay)
         }
 }
 

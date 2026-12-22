@@ -140,6 +140,16 @@ class TransportHubTest {
     }
 
     @Test
+    fun anInboxNobodyReadsDropsItsOldestInsteadOfBlockingTheConnection() = runTest {
+        TransportHub.attach(client(FakeDuplexStream()))
+        val capacity = InboundFeature.CALLS.capacity
+        repeat(capacity + 2) { TransportHub.dispatchAwait(dial("$it").toBuilder().setSeq(it + 1L).build()) }
+        val kept = TransportHub.incoming(InboundFeature.CALLS).take(capacity).toList().map { it.dialRequest.number }
+        assertEquals((2 until capacity + 2).map { "$it" }, kept)
+        TransportHub.detach()
+    }
+
+    @Test
     fun routesFindRequestsToTheDeviceInboxAndGatesStatus() {
         val find = newEnvelope { setFindPhoneRequest(FindPhoneRequest.newBuilder().setRequestId("r")) }
         assertEquals(InboundFeature.DEVICE, InboundFeature.of(find))

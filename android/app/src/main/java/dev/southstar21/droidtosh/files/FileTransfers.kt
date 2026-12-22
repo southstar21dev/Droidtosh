@@ -107,11 +107,11 @@ object FileTransfers {
         var queued = 0
         for (uri in uris) {
             if (!ShareUriFilter.isAllowed(uri, context.packageName)) {
-                Log.w(TAG, "refusing to send $uri")
+                Log.w(TAG, "refusing to send a ${uri.scheme} URI")
                 continue
             }
             val source = runCatching { UriSource.open(context.contentResolver, uri) }
-                .onFailure { Log.w(TAG, "can't open $uri", it) }
+                .onFailure { Log.w(TAG, "can't open a file from ${uri.authority}: ${it.javaClass.simpleName}") }
                 .getOrNull() ?: continue
             engine.enqueue(source)
             queued += 1
@@ -133,7 +133,7 @@ object FileTransfers {
         ConnectionService.start(appContext)
         ioScope.launch {
             val root = runCatching { DocumentTreeNode.root(appContext.contentResolver, treeUri) }
-                .onFailure { Log.w(TAG, "can't open folder $treeUri", it) }
+                .onFailure { Log.w(TAG, "can't open a folder from ${treeUri.authority}: ${it.javaClass.simpleName}") }
                 .getOrNull() ?: return@launch
             FolderSender.send(engine, root, folderWorkDir(appContext))
             runner?.poke()
@@ -146,6 +146,9 @@ object FileTransfers {
         engine(context).cancel(id)
         runner?.poke()
     }
+
+    /** Drops everything queued or in progress when the phone is unpaired or paired with another Mac. */
+    fun resetForUnpair(context: Context) = engine(context).reset()
 
     fun clearFinished(context: Context) = engine(context).clearFinished()
 
@@ -396,9 +399,11 @@ private class DocumentTreeNode(
 ) : FolderNode {
     override fun children(): List<FolderNode> {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-        return resolver.query(uri, COLUMNS, null, null, null)?.use { cursor ->
-            buildList { while (cursor.moveToNext()) add(fromCursor(resolver, treeUri, cursor)) }
-        }.orEmpty().sortedBy { it.name }
+        // No cursor means the provider failed; treating it as an empty folder would drop files silently.
+        val cursor = resolver.query(uri, COLUMNS, null, null, null) ?: throw IOException("can't list $name")
+        return cursor.use {
+            buildList { while (it.moveToNext()) add(fromCursor(resolver, treeUri, it)) }
+        }.sortedBy { it.name }
     }
 
     override fun open(): InputStream =

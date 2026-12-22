@@ -95,14 +95,17 @@ certificate`; seeing that on every deploy means `/data` isn't persistent.
 If `FCM_SERVICE_ACCOUNT` is unset, the relay logs `FCM not configured: FCM pushes
 disabled` and runs without FCM pushes (UnifiedPush wake-ups still work).
 
-With `STATE_FILE` set, state is loaded at startup and written on graceful
-shutdown (SIGINT/SIGTERM). It is not written on every change, so a hard
-kill can lose the most recent token registrations; phones re-register their
+With `STATE_FILE` set, state is loaded at startup and written every minute and
+on graceful shutdown (SIGINT/SIGTERM). A hard kill can lose the last minute of
+token registrations; phones re-register their
 token on their next connect.
 
 The relay holds up to 1024 rooms. A token is kept for 30 days after the room's
 last join. Tokens FCM reports as invalid, and UnifiedPush endpoints that answer 404 or 410, are dropped. When the table is full,
 the least recently seen room with no open connection is evicted.
+
+At most 4 Macs from one source IP can wait for their phones at the same time;
+further ones get `ERROR busy` and try again later.
 
 ## Local development
 

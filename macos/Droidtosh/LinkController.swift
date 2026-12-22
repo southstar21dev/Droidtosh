@@ -21,6 +21,7 @@ final class LinkController {
     private let launchedAt = Date()
     private var hasHadPhone = false
     private var pendingDial: PendingDial?
+    private var askingToDial = false
     private var pendingDialTask: Task<Void, Never>?
 
     init(connection: ConnectionController, clipboard: ClipboardController, files: FilesController, calls: CallsController) {
@@ -38,6 +39,15 @@ final class LinkController {
         }
         self.delegate = delegate
         center.delegate = delegate
+    }
+
+    /// Forgets links from the unpaired phone and a call that was waiting for it.
+    func resetForUnpair() {
+        center.removeDeliveredNotifications(withIdentifiers: pending.map { "link:\($0.id)" })
+        pending.removeAll()
+        pendingDialTask?.cancel()
+        pendingDialTask = nil
+        pendingDial = nil
     }
 
     // MARK: From the phone
@@ -72,11 +82,11 @@ final class LinkController {
     /// phone's clipboard, which needs the clipboard switch on.
     func sendToPhone(text: String) {
         if let url = LinkPolicy.singleWebURL(in: text), sendLink(url) { return }
+        guard connection.phoneConnected else {
+            notify(title: "Can't send to your phone", body: "Your phone isn't connected.", identifier: "link.notice")
+            return
+        }
         if !clipboard.enabled {
-            if !connection.phoneConnected {
-                notify(title: "Can't send to your phone", body: "Your phone isn't connected.", identifier: "link.notice")
-                return
-            }
             notify(title: "Clipboard sync is off", body: "Turn it on in Droidtosh to send text to your phone.", identifier: "link.notice")
         } else if !clipboard.sendText(text) {
             notify(title: "Couldn't send the text", body: "It is empty or too large.", identifier: "link.notice")
@@ -148,13 +158,35 @@ final class LinkController {
             DebugLog.log("link: ignored a tel: link that is not a phone number")
             return
         }
+        guard !number.contains(where: { "*#".contains($0) }) else {
+            notify(title: "Can't call \(number)", body: "Codes with * or # can only be dialed on the phone.", identifier: "link.notice")
+            return
+        }
         guard connection.phoneConnected else {
             notify(title: "Can't call \(number)", body: "Your phone isn't connected.", identifier: "link.notice")
             return
         }
+        guard !askingToDial else { return }
+        askingToDial = true
+        // From the run loop rather than the main queue: a modal alert started inside a main-queue block
+        // keeps that queue waiting, and with it the whole connection, until the alert is answered.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                self.askAndDial(number)
+                self.askingToDial = false
+            }
+        }
+    }
+
+    private func askAndDial(_ number: String) {
         let accounts = calls.phoneAccounts
         let preselected = DialAccountPicker.defaultAccount(accounts: accounts.map(\.id), lastUsed: calls.lastDialAccount)
         guard let choice = TelDialPrompt.ask(number: number, accounts: accounts, preselected: preselected) else { return }
+        // The phone can have gone while the prompt was open.
+        guard connection.phoneConnected else {
+            notify(title: "Can't call \(number)", body: "Your phone isn't connected.", identifier: "link.notice")
+            return
+        }
         calls.dial(number: number, phoneAccountId: choice)
     }
 

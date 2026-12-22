@@ -216,10 +216,10 @@ fun ConnectionScreen(
 
         BackgroundGroup(ui, actions)
 
-        ListGroup(
-            title = stringResource(R.string.connection_phone_header),
-            content = {
-                if (ui.findEnabled && !ui.fullScreenAllowed) {
+        if (ui.findEnabled && !ui.fullScreenAllowed) {
+            ListGroup(
+                title = stringResource(R.string.connection_phone_header),
+                content = {
                     item { shape ->
                         GroupRow(
                             shape = shape,
@@ -230,9 +230,9 @@ fun ConnectionScreen(
                             onClick = actions.openFullScreenSettings,
                         )
                     }
-                }
-            },
-        )
+                },
+            )
+        }
 
         Column {
             SectionHeader(stringResource(R.string.diagnostics_title), modifier = Modifier.padding(bottom = 4.dp))
@@ -450,6 +450,7 @@ internal fun UpdatesGroup(ui: DroidUiState, actions: AppActions) {
                             stringResource(R.string.update_downloading, (update.progress * 100).roundToInt())
                         is UpdateState.ReadyToInstall, is UpdateState.Installing ->
                             stringResource(R.string.update_installing)
+                        is UpdateState.NeedsConfirmation -> stringResource(R.string.update_confirm_text)
                         is UpdateState.Failed -> stringResource(R.string.update_retry_summary, update.message)
                         else -> stringResource(R.string.update_install_summary)
                     }

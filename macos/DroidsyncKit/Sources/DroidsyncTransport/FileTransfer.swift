@@ -314,6 +314,9 @@ public final class FileTransferEngine {
     private var incoming: [String: Incoming] = [:]
     /// Answers to replay when a completed transfer's offer or End arrives again.
     private var finishedIncoming: [(id: String, complete: DSFileComplete)] = []
+    /// Incoming transfers the user cancelled. The cancel can expire before the sender reconnects, and
+    /// its re-offer must not start the file again.
+    private var cancelledIncoming: [String] = []
     private var sessionUp = false
     /// Files to delete when the outgoing transfer with that id finishes.
     private var cleanups: [String: URL] = [:]
@@ -382,6 +385,27 @@ public final class FileTransferEngine {
         }
     }
 
+    /// Forgets every transfer and tells nobody (unpair): what is queued was meant for the phone that
+    /// was paired, not for the next one.
+    public func reset() {
+        sessionUp = false
+        peerLacksFiles = false
+        var dropped = pending
+        pending.removeAll()
+        if let transfer = active {
+            try? transfer.handle?.close()
+            dropped.insert(transfer, at: 0)
+            active = nil
+        }
+        for var transfer in dropped {
+            transfer.snapshot.phase = .cancelled("user")
+            report(transfer.snapshot)
+        }
+        for id in Array(incoming.keys) { discardIncoming(id, phase: .cancelled("user")) }
+        finishedIncoming.removeAll()
+        cancelledIncoming.removeAll()
+    }
+
     /// Stall detection and partial-file expiry.
     public func tick() {
         let now = clock()
@@ -398,6 +422,7 @@ public final class FileTransferEngine {
         for (id, transfer) in incoming
         where now.timeIntervalSince(transfer.lastActivity) > configuration.partialRetention {
             onLog?("file: dropping expired partial \(id)")
+            if sessionUp { sendCancel(id, reason: "timeout") }
             discardIncoming(id, phase: .failed("expired"))
             onOutcome?(.failed)
         }
@@ -474,6 +499,8 @@ public final class FileTransferEngine {
             report(transfer.snapshot)
         } else if incoming[id] != nil {
             sendCancel(id, reason: "user")
+            cancelledIncoming.append(id)
+            if cancelledIncoming.count > 64 { cancelledIncoming.removeFirst() }
             discardIncoming(id, phase: .cancelled("user"))
         }
     }
@@ -505,7 +532,7 @@ public final class FileTransferEngine {
 
     private func handleAccept(_ accept: DSFileAccept) {
         guard var transfer = active, transfer.snapshot.id == accept.transferID,
-              transfer.snapshot.phase == .offered else { return }
+              transfer.snapshot.phase == .offered || isStalled(transfer) else { return }
         let resume = min(accept.resumeOffset, transfer.snapshot.size)
         do {
             let size = try transfer.url.resourceValues(forKeys: [.fileSizeKey]).fileSize.map { UInt64(max($0, 0)) }
@@ -577,7 +604,19 @@ public final class FileTransferEngine {
         active = transfer
     }
 
+    /// Parked by `tick` while the session stayed up, rather than by a disconnect.
+    private func isStalled(_ transfer: Outgoing) -> Bool {
+        sessionUp && transfer.snapshot.phase == .waitingForReconnect
+    }
+
     private func handleProgress(_ progress: DSFileProgress) {
+        if let transfer = active, transfer.snapshot.id == progress.transferID, isStalled(transfer) {
+            // The phone was only slow. The file was closed when the transfer stalled, so offer it
+            // again: the phone answers with the offset to go on from.
+            onLog?("file: \(transfer.snapshot.id) moving again, resuming")
+            offerActive()
+            return
+        }
         guard var transfer = active, transfer.snapshot.id == progress.transferID,
               transfer.snapshot.phase == .transferring else { return }
         let received = min(progress.received, transfer.nextOffset)
@@ -659,6 +698,10 @@ public final class FileTransferEngine {
         }
         if let finished = finishedIncoming.first(where: { $0.id == id }) {
             send(.fileComplete(finished.complete))
+            return
+        }
+        if cancelledIncoming.contains(id) {
+            sendCancel(id, reason: "user")
             return
         }
         if var transfer = incoming[id] {
@@ -819,7 +862,7 @@ public final class FileTransferEngine {
             do {
                 try Quarantine.apply(to: destination)
             } catch {
-                onLog?("file: could not quarantine \(destination.lastPathComponent): \(error)")
+                onLog?("file: could not quarantine \(transfer.snapshot.id): \((error as NSError).code)")
             }
             if transfer.modifiedAtMs > 0 {
                 let date = Date(timeIntervalSince1970: TimeInterval(transfer.modifiedAtMs) / 1000)

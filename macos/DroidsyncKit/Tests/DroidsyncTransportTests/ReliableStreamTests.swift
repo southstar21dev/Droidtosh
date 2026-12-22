@@ -248,6 +248,16 @@ final class ReliableStreamTests: XCTestCase {
         XCTAssertEqual(stream.applyPeerResume(resume(stream: "phone", peer: "mac", last: 0), now: t0).map(keyOf), ["queued"])
     }
 
+    func testDiscardPendingLeavesNothingForTheNextPhone() {
+        let stream = ReliableStream()
+        _ = stream.stamp(protocolEnvelope(.dialRequest(DSDialRequest())), reliable: true)
+        stream.discardPending()
+        XCTAssertEqual(stream.pendingCount, 0)
+        var resume = DSResume()
+        resume.streamID = "another phone"
+        XCTAssertTrue(stream.applyPeerResume(resume).isEmpty)
+    }
+
     func testWithdrawWithoutAMatchChangesNothing() {
         let stream = ReliableStream(streamID: "mac")
         _ = stream.stamp(action("a"), reliable: true, transmitted: false, now: t0)

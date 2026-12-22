@@ -20,9 +20,12 @@ import dev.southstar21.droidtosh.protocol.v1.PhoneStatus
 import dev.southstar21.droidtosh.transport.InboundFeature
 import dev.southstar21.droidtosh.transport.TransportHub
 import dev.southstar21.droidtosh.transport.newEnvelope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -30,6 +33,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+
+/** What became of something the user sent by hand. */
+enum class ClipboardSendResult { SENT_TEXT, SENT_IMAGE, QUEUED, NOTHING, TOO_LARGE, UNREADABLE, NOT_CONNECTED }
 
 class ClipboardSyncManager(
     private val context: Context,
@@ -81,40 +87,46 @@ class ClipboardSyncManager(
         scope.cancel()
     }
 
-    fun sendCurrentClipboard(): Boolean {
-        val clip = clipboard.primaryClip ?: return false
-        if (isSensitive(clip)) return false
-        val item = clip.getItemAt(0)
-        val description = clip.description
-        if (description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) {
-            val text = item.coerceToText(context).toString()
-            if (text.isEmpty()) return false
-            val size = text.toByteArray().size
-            if (size > ClipboardTransfer.MAX_TEXT_SIZE) {
-                Log.w(TAG, "clipboard text too large to send ($size bytes)")
-                return false
-            }
-            sendSharedText(text)
-            return true
+    /**
+     * Sends what is on the clipboard. The clipboard is read before this returns (Android only allows it
+     * while the caller has focus); an image is read and sent after that, even if nobody awaits the result.
+     */
+    fun sendCurrentClipboard(): Deferred<ClipboardSendResult> {
+        val clip = clipboard.primaryClip ?: return CompletableDeferred(ClipboardSendResult.NOTHING)
+        if (isSensitive(clip)) return CompletableDeferred(ClipboardSendResult.NOTHING)
+        textOf(clip)?.let { return CompletableDeferred(sendSharedText(it)) }
+        val uri = clip.getItemAt(0).uri
+        if (uri == null || !clip.description.hasMimeType("image/*")) {
+            return CompletableDeferred(ClipboardSendResult.NOTHING)
         }
-        val uri = item.uri ?: return false
-        if (!description.hasMimeType("image/*")) return false
-        sendSharedImage(uri)
-        return true
+        return sendSharedImage(uri)
     }
 
-    fun sendSharedText(text: String) {
-        if (text.isEmpty()) return
+    /** The clip's text, or null when it holds something else. Some apps copy rich text without a plain type. */
+    private fun textOf(clip: ClipData): String? {
+        val item = clip.getItemAt(0)
+        val description = clip.description
+        val richText = description.hasMimeType("text/*") && !description.hasMimeType("image/*") &&
+            (item.text != null || item.htmlText != null)
+        if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && !richText) return null
+        return item.coerceToText(context).toString()
+    }
+
+    fun sendSharedText(text: String): ClipboardSendResult {
+        if (text.isEmpty()) return ClipboardSendResult.NOTHING
         val bytes = text.toByteArray()
         if (bytes.size > ClipboardTransfer.MAX_TEXT_SIZE) {
             Log.w(TAG, "shared text too large to sync (${bytes.size} bytes)")
-            return
+            return ClipboardSendResult.TOO_LARGE
         }
+        val connected = TransportHub.isConnected.value
+        if (!sendText(text)) return ClipboardSendResult.NOT_CONNECTED
         noteSent(sha256(bytes))
-        sendText(text)
+        // Without a session the text is held for a short while (ReliableStream.TTL_MS).
+        return if (connected) ClipboardSendResult.SENT_TEXT else ClipboardSendResult.QUEUED
     }
 
-    private fun sendText(text: String) {
+    private fun sendText(text: String): Boolean {
         val sent = TransportHub.send(newEnvelope {
             setClipboardText(
                 ClipboardText.newBuilder()
@@ -123,12 +135,16 @@ class ClipboardSyncManager(
             )
         })
         if (sent) Diagnostics.recorder.onClipboardSent()
+        return sent
     }
 
-    fun sendSharedImage(uri: Uri) {
-        scope.launch {
-            val bytes = readImageBytes(uri) ?: return@launch
-            sendImage(bytes)
+    fun sendSharedImage(uri: Uri): Deferred<ClipboardSendResult> = scope.async {
+        val bytes = readImageBytes(uri)
+        when {
+            bytes == null -> ClipboardSendResult.UNREADABLE
+            bytes.size > ClipboardTransfer.MAX_BLOB_SIZE -> ClipboardSendResult.TOO_LARGE
+            sendImage(bytes) -> ClipboardSendResult.SENT_IMAGE
+            else -> ClipboardSendResult.NOT_CONNECTED
         }
     }
 
@@ -140,9 +156,8 @@ class ClipboardSyncManager(
         if (!isEnabled()) return
         val clip = clipboard.primaryClip ?: return
         if (isSensitive(clip)) return
-        val description = clip.description
-        if (description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) {
-            val text = clip.getItemAt(0).coerceToText(context).toString()
+        val text = textOf(clip)
+        if (text != null) {
             if (text.isEmpty()) return
             val textBytes = text.toByteArray()
             if (textBytes.size > ClipboardTransfer.MAX_TEXT_SIZE) {
@@ -158,7 +173,7 @@ class ClipboardSyncManager(
         if (!ClipboardPolicy.shouldAutoSend(isImage = true, metered = isMetered(), enabled = true)) {
             return
         }
-        val imageBytes = readImageBytes(clip) ?: return
+        val imageBytes = readImageBytes(clip)?.takeIf { it.size <= ClipboardTransfer.MAX_BLOB_SIZE } ?: return
         val hash = sha256(imageBytes)
         if (hash == lastAppliedHash || hash == lastSentHash) return
         sendImage(imageBytes)
@@ -206,14 +221,13 @@ class ClipboardSyncManager(
         }
         if (png.size > ClipboardTransfer.MAX_BLOB_SIZE) {
             Log.w(TAG, "clipboard image too large to sync (${png.size} bytes)")
-            return null
         }
         return png
     }
 
     // Awaits queue space for every envelope: a dropped chunk would leave the Mac with a corrupt transfer.
     // If the session goes away mid-transfer, stop; the Mac's assembler times the partial transfer out.
-    private suspend fun sendImage(data: ByteArray) {
+    private suspend fun sendImage(data: ByteArray): Boolean {
         val transferId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val started = TransportHub.sendAwait(newEnvelope {
@@ -225,7 +239,7 @@ class ClipboardSyncManager(
                     .setCopiedAtMs(now)
             )
         })
-        if (!started) return
+        if (!started) return false
         for ((offset, chunk) in ClipboardChunker.chunks(data)) {
             val sent = TransportHub.sendAwait(newEnvelope {
                 setClipboardBlobChunk(
@@ -238,17 +252,18 @@ class ClipboardSyncManager(
             if (!sent) {
                 Log.w(TAG, "clipboard image transfer interrupted at offset $offset")
                 Diagnostics.recorder.onClipboardInterrupted()
-                return
+                return false
             }
         }
         if (!TransportHub.sendAwait(newEnvelope {
                 setClipboardBlobEnd(ClipboardBlobEnd.newBuilder().setTransferId(transferId))
             })) {
             Diagnostics.recorder.onClipboardInterrupted()
-            return
+            return false
         }
         noteSent(sha256(data))
         Diagnostics.recorder.onClipboardSent()
+        return true
     }
 
     // Each hash only suppresses the echo of the latest transfer in its direction. Once the other side

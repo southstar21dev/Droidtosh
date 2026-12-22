@@ -50,10 +50,6 @@ class PushTokenStore(context: Context) : RelayTokenRefusals.Store {
         preferences.edit().putString(key, value).apply()
     }
 
-    override fun remove(key: String) {
-        preferences.edit().remove(key).apply()
-    }
-
     /** Relays that refused the join token, kept per app version (see [RelayTokenRefusals]). */
     fun refusals(appVersion: String = BuildConfig.VERSION_NAME) = RelayTokenRefusals(this, appVersion)
 

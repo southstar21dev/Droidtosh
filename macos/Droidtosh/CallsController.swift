@@ -55,7 +55,7 @@ final class CallsController: ObservableObject {
     func handle(_ envelope: DSEnvelope) {
         switch envelope.payload {
         case .callState(let state)?:
-            DebugLog.log("call: envelope state id=\(state.callID) kind=\(state.kind) pkg=\(state.packageName) phase=\(state.phase)")
+            DebugLog.log("call: envelope state id=\(DebugLog.tag(state.callID)) kind=\(state.kind) pkg=\(state.packageName) phase=\(state.phase)")
             coordinator?.apply(state)
             activeCall = coordinator?.activeCall
             if state.phase == .missed || state.phase == .ended {

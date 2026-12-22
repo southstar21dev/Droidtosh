@@ -18,7 +18,6 @@ class RelayTokenRefusals(
     interface Store {
         fun get(key: String): String?
         fun put(key: String, value: String)
-        fun remove(key: String)
     }
 
     /** True when [relayKey] refused this very [token] under this app version within [RETRY_AFTER_MS]. */
@@ -33,10 +32,6 @@ class RelayTokenRefusals(
 
     fun remember(relayKey: String, token: String) {
         store.put(storeKey(relayKey), marker(token) + "|" + clock())
-    }
-
-    fun forget(relayKey: String) {
-        store.remove(storeKey(relayKey))
     }
 
     /** The token to put in the join line: null while this relay is known to refuse it. */

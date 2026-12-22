@@ -48,6 +48,37 @@ class CallNotificationClassifierTest {
     }
 
     @Test
+    fun callStyleButtonsAreRecognisedInAnyLanguage() {
+        fun intent(code: Int) = PendingIntent.getBroadcast(context, code, Intent("call$code"), PendingIntent.FLAG_IMMUTABLE)
+        val decline = intent(1)
+        val answer = intent(2)
+        val notification = Notification.Builder(context, "calls")
+            .setCategory(Notification.CATEGORY_CALL)
+            .addAction(Notification.Action.Builder(0, "Zavrni", decline).build())
+            .addAction(Notification.Action.Builder(0, "Sprejmi", answer).build())
+            .build()
+        notification.extras.putParcelable(Notification.EXTRA_ANSWER_INTENT, answer)
+        notification.extras.putParcelable(Notification.EXTRA_DECLINE_INTENT, decline)
+        val signal = classifier.classify("com.example.voip", notification)!!
+        assertEquals(1, signal.actionIndex(VoipAction.ACCEPT))
+        assertEquals(0, signal.actionIndex(VoipAction.DECLINE))
+        assertEquals(CallPhase.CALL_PHASE_RINGING, CallNotificationClassifier.phaseFor(signal, wasActive = false))
+    }
+
+    @Test
+    fun neverGuessesWhichButtonDeclines() {
+        val notification = Notification.Builder(context, "calls")
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .addAction(action("Sprejmi"))
+            .addAction(action("Zavrni"))
+            .build()
+        val signal = classifier.classify("com.example.voip", notification)!!
+        assertNull(signal.actionIndex(VoipAction.DECLINE))
+        assertNull(signal.actionIndex(VoipAction.END))
+    }
+
+    @Test
     fun classifiesCategoryCallFromUnknownPackage() {
         val notification = Notification.Builder(context, "calls")
             .setContentTitle("+15551234567")

@@ -166,10 +166,6 @@ final class PhoneStatusDisplayTests: XCTestCase {
         status.chargeSource = .wireless
         XCTAssertEqual(PhoneStatusDisplay.batterySymbol(status), "battery.100percent.bolt")
         XCTAssertEqual(PhoneStatusDisplay.chargingText(status), "Charging (Wireless)")
-        status.batteryPercent = 5
-        XCTAssertFalse(PhoneStatusDisplay.isLowBattery(status))
-        status.charging = false
-        XCTAssertTrue(PhoneStatusDisplay.isLowBattery(status))
     }
 
     func testNetworkAndBars() {

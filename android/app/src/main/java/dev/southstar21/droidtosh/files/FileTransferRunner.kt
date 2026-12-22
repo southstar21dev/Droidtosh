@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -53,15 +54,20 @@ class FileTransferRunner(private val engine: FileTransferEngine) {
             while (isActive) {
                 while (engine.pump()) Unit
                 // Woken by an inbound envelope (accept, progress, …), a connection change or a new file;
-                // the timeout retries a chunk the outbound queue had no room for.
-                withTimeoutOrNull(PUMP_RETRY_MS) { wake.receive() }
+                // the timeout retries a chunk the outbound queue had no room for. With nothing to send
+                // there is nothing to retry, and the phone can sleep.
+                if (engine.hasOutgoing) withTimeoutOrNull(PUMP_RETRY_MS) { wake.receive() } else wake.receive()
             }
         }
         jobs += scope.launch {
-            while (isActive) {
-                delay(TICK_MS)
-                engine.tick()
-            }
+            engine.transfers.map { transfers -> transfers.any { !it.finished } }
+                .distinctUntilChanged()
+                .collectLatest { active ->
+                    while (active) {
+                        delay(TICK_MS)
+                        engine.tick()
+                    }
+                }
         }
     }
 

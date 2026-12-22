@@ -5,10 +5,15 @@ import android.provider.CallLog
 import dev.southstar21.droidtosh.protocol.v1.CallLogPage
 
 class CallLogProvider(private val context: Context) {
-    private val contacts by lazy { loadContactNames() }
-    private val accounts by lazy { PhoneAccountsProvider(context).labels() }
+    private var contacts: Map<String, String> = emptyMap()
+    private var accounts: Map<String, String> = emptyMap()
 
     fun page(offset: Int, limit: Int): CallLogPage = runCatching {
+        // Looked up again whenever the list starts over, so a renamed contact or a new SIM shows up.
+        if (offset == 0 || contacts.isEmpty()) {
+            contacts = loadContactNames()
+            accounts = PhoneAccountsProvider(context).labels()
+        }
         val page = CallLogPage.newBuilder()
         val projection = arrayOf(
             CallLog.Calls._ID,

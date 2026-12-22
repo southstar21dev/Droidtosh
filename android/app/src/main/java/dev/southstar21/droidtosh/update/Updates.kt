@@ -1,5 +1,6 @@
 package dev.southstar21.droidtosh.update
 
+import android.app.ActivityManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -32,6 +33,8 @@ sealed interface UpdateState {
     data class Downloading(val version: String, val progress: Float) : UpdateState
     data class ReadyToInstall(val version: String) : UpdateState
     data class Installing(val version: String) : UpdateState
+    /** Android wants the user to confirm the install; Install opens that prompt again. */
+    data class NeedsConfirmation(val version: String) : UpdateState
     /** [available] is the update that was found, so the user can retry installing it. */
     data class Failed(val message: String, val available: Available? = null) : UpdateState
 }
@@ -59,6 +62,10 @@ object Updates {
     @Volatile
     private var candidate: UpdateCandidate? = null
 
+    /** Android's own install prompt while the state is [UpdateState.NeedsConfirmation], and its session. */
+    @Volatile
+    private var confirmation: Pair<Int, Intent>? = null
+
     val state: StateFlow<UpdateState> = mutableState.asStateFlow()
     val betaEnabled: StateFlow<Boolean> = mutableBeta.asStateFlow()
 
@@ -69,10 +76,13 @@ object Updates {
         mutableBeta.value = preferences(app).getBoolean(BETA_KEY, false)
         if (loop?.isActive == true) return
         loop = scope.launch {
+            fun sinceLast() = System.currentTimeMillis() - preferences(app).getLong(LAST_CHECK_KEY, 0L)
+            var failures = 0
             while (isActive) {
-                val sinceLast = System.currentTimeMillis() - preferences(app).getLong(LAST_CHECK_KEY, 0L)
-                if (sinceLast >= CHECK_INTERVAL_MS || sinceLast < 0) runCheck(app, automatic = true)
-                delay((CHECK_INTERVAL_MS - sinceLast).coerceIn(60_000L, CHECK_INTERVAL_MS))
+                val since = sinceLast()
+                if (since >= CHECK_INTERVAL_MS || since < 0) runCheck(app, automatic = true)
+                failures = if (mutableState.value is UpdateState.Failed) failures + 1 else 0
+                delay(UpdateSchedule.nextDelayMs(sinceLast(), failures, CHECK_INTERVAL_MS))
             }
         }
     }
@@ -101,6 +111,15 @@ object Updates {
         val app = context.applicationContext
         val update = candidate ?: return
         if (busy()) return
+        confirmation?.let { (sessionId, prompt) ->
+            confirmation = null
+            // The session is gone after a restart or once Android gave up on it: then install afresh.
+            if (app.packageManager.packageInstaller.getSessionInfo(sessionId) != null) {
+                confirmation = sessionId to prompt
+                app.startActivity(prompt)
+                return
+            }
+        }
         if (!app.packageManager.canRequestPackageInstalls()) {
             app.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
@@ -115,8 +134,9 @@ object Updates {
             try {
                 download(app, update)
                 mutableState.value = UpdateState.ReadyToInstall(update.version)
-                commit(app, apk, update)
+                // Before committing: the installer's answer can arrive before commit returns.
                 mutableState.value = UpdateState.Installing(update.version)
+                commit(app, apk, update)
             } catch (error: Exception) {
                 mutableState.value = UpdateState.Failed(error.message ?: "Update failed", available)
             } finally {
@@ -126,8 +146,25 @@ object Updates {
         }
     }
 
+    /**
+     * Android asks the user to confirm. Its prompt opens at once when Droidtosh is on screen; Android
+     * silently blocks that from the background, so then a notification carries it.
+     */
+    internal fun onConfirmationNeeded(context: Context, version: String, sessionId: Int, prompt: Intent) {
+        prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        confirmation = sessionId to prompt
+        mutableState.value = UpdateState.NeedsConfirmation(version)
+        val process = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        if (process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+            runCatching { context.startActivity(prompt) }
+        } else {
+            UpdateNotification.confirm(context, version, prompt)
+        }
+    }
+
     /** Reported by [UpdateInstallReceiver] when the install didn't go through. */
     internal fun onInstallFailed(message: String) {
+        confirmation = null
         val update = candidate
         mutableState.value = UpdateState.Failed(
             message,
@@ -137,6 +174,7 @@ object Updates {
 
     /** The user dismissed Android's confirmation: offer the update again. */
     internal fun onInstallAborted() {
+        confirmation = null
         candidate?.let { mutableState.value = UpdateState.Available(it.version, it.build) }
     }
 
@@ -153,6 +191,7 @@ object Updates {
             is UpdateState.Failed -> current.available
             else -> null
         }
+        confirmation = null
         mutableState.value = UpdateState.Checking
         mutableState.value = try {
             val found = UpdateChecker(BuildConfig.UPDATE_REPO, ::httpGet)
@@ -303,13 +342,23 @@ class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) ?: return
-                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val prompt = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    ?: return Updates.onInstallFailed("The update couldn't be installed")
+                Updates.onConfirmationNeeded(
+                    context,
+                    intent.getStringExtra(Updates.EXTRA_VERSION).orEmpty(),
+                    intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1),
+                    prompt,
+                )
             }
             // The new version replaces this process, so success has nothing left to do.
             PackageInstaller.STATUS_SUCCESS -> Unit
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.onInstallAborted()
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                UpdateNotification.cancel(context)
+                Updates.onInstallAborted()
+            }
             else -> {
+                UpdateNotification.cancel(context)
                 val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Updates.onInstallFailed(installFailure(status, detail))
             }

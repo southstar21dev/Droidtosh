@@ -26,8 +26,6 @@ type ParkedMac struct {
 	Done   chan struct{}
 }
 
-func (p *ParkedMac) Conn() Conn { return p.conn }
-
 type activeSession struct {
 	mac   Conn
 	phone Conn
@@ -192,10 +190,16 @@ func (r *Registry) ParkMac(room string, conn Conn) *ParkedMac {
 	}
 	st.parkedMac = p
 	push := false
-	if now := r.now(); token != "" && now.Sub(st.lastPush) >= r.pushInterval() {
-		// A mac re-parks after every session, so cap pushes per room.
-		st.lastPush = now
-		push = true
+	if token != "" {
+		// A mac re-parks after every session, so cap pushes per room. A push
+		// held back by the cap goes out later if this mac is still waiting.
+		now := r.now()
+		if wait := r.pushInterval() - now.Sub(st.lastPush); wait <= 0 {
+			st.lastPush = now
+			push = true
+		} else {
+			time.AfterFunc(wait, func() { r.pushIfParked(room, p) })
+		}
 	}
 	// A mac only ever holds one relay connection, so a re-join means the
 	// active session's mac socket is dead even if the relay hasn't noticed.
@@ -216,6 +220,21 @@ func (r *Registry) ParkMac(room string, conn Conn) *ParkedMac {
 		r.notify(room, token)
 	}
 	return p
+}
+
+// pushIfParked sends the push that the interval held back, unless p has paired
+// or gone in the meantime.
+func (r *Registry) pushIfParked(room string, p *ParkedMac) {
+	r.mu.Lock()
+	st, ok := r.rooms[room]
+	if !ok || st.parkedMac != p || st.fcmToken == "" {
+		r.mu.Unlock()
+		return
+	}
+	st.lastPush = r.now()
+	token := st.fcmToken
+	r.mu.Unlock()
+	r.notify(room, token)
 }
 
 func (r *Registry) UnparkMac(room string, p *ParkedMac) {

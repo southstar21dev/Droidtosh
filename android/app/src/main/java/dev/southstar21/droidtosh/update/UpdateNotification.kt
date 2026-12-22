@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import dev.southstar21.droidtosh.R
 import dev.southstar21.droidtosh.ui.MainActivity
@@ -17,7 +18,8 @@ import dev.southstar21.droidtosh.ui.Page
  */
 object UpdateNotification {
     private const val CHANNEL_ID = "updates"
-    private const val NOTIFICATION_ID = 40
+    private const val NOTIFICATION_ID = 41
+    private const val CONFIRM_REQUEST = 42
     private const val PREFERENCES = "droidtosh_updates"
     private const val NOTIFIED_KEY = "notified_version"
 
@@ -25,26 +27,52 @@ object UpdateNotification {
     fun announce(context: Context, version: String) {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         if (preferences.getString(NOTIFIED_KEY, null) == version) return
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_DEFAULT)
-        )
         val open = PendingIntent.getActivity(
             context,
             NOTIFICATION_ID,
             MainActivity.intent(context, Page.Settings),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val posted = post(
+            context,
+            context.getString(R.string.update_notification_title, version),
+            context.getString(R.string.update_notification_text),
+            open,
+        )
+        if (posted) preferences.edit().putString(NOTIFIED_KEY, version).apply()
+    }
+
+    /** Carries Android's install [prompt] when it can't be opened from the background. */
+    fun confirm(context: Context, version: String, prompt: Intent) {
+        val open = PendingIntent.getActivity(
+            context,
+            CONFIRM_REQUEST,
+            prompt,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        post(
+            context,
+            context.getString(R.string.update_confirm_title, version),
+            context.getString(R.string.update_confirm_text),
+            open,
+        )
+    }
+
+    private fun post(context: Context, title: String, text: String, open: PendingIntent): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_DEFAULT)
+        )
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brand_glyph)
-            .setContentTitle(context.getString(R.string.update_notification_title, version))
-            .setContentText(context.getString(R.string.update_notification_text))
+            .setContentTitle(title)
+            .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
         manager.notify(NOTIFICATION_ID, notification)
-        preferences.edit().putString(NOTIFIED_KEY, version).apply()
+        return true
     }
 
     /** Takes the notification down once the update is installing or gone. */

@@ -199,4 +199,14 @@ class UpdateCoreTest {
         assertEquals(MAX_APK_BYTES, downloadLimit(0))
         assertEquals(MAX_APK_BYTES, downloadLimit(-1))
     }
+
+    @Test
+    fun failedChecksBackOffInsteadOfRetryingEveryMinute() {
+        val interval = 6 * 60 * 60_000L
+        val minute = 60_000L
+        assertEquals(15 * minute, UpdateSchedule.nextDelayMs(Long.MAX_VALUE / 2, 1, interval))
+        assertEquals(30 * minute, UpdateSchedule.nextDelayMs(Long.MAX_VALUE / 2, 2, interval))
+        assertEquals(interval, UpdateSchedule.nextDelayMs(Long.MAX_VALUE / 2, 50, interval))
+        assertEquals(interval - minute, UpdateSchedule.nextDelayMs(minute, 0, interval))
+    }
 }

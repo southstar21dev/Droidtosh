@@ -16,14 +16,6 @@ public enum LinkPolicy {
             case .web(let url, _), .tel(let url, _): return url
             }
         }
-
-        /// What a notification shows after "Open link from phone:".
-        public var display: String {
-            switch self {
-            case .web(_, let host): return host
-            case .tel(_, let number): return number
-            }
-        }
     }
 
     /// The link if `raw` is acceptable, else nil. `allowTel` admits `tel:` numbers.

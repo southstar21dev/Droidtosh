@@ -47,35 +47,7 @@ extension Color {
     }
 }
 
-// MARK: Glass and materials
-
-extension View {
-    /// A floating surface: Liquid Glass on macOS 26, a translucent material before.
-    @ViewBuilder
-    func droidtoshGlass(cornerRadius: CGFloat = 16, interactive: Bool = false) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(interactive ? .regular.interactive() : .regular, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            self
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(.separator, lineWidth: 0.5)
-                )
-        }
-    }
-
-    /// Secondary actions: glass buttons on macOS 26, bordered before.
-    @ViewBuilder
-    func droidtoshButton() -> some View {
-        if #available(macOS 26.0, *) { self.buttonStyle(.glass) } else { self.buttonStyle(.bordered) }
-    }
-
-    /// The primary action of a group: an ink button.
-    func droidtoshProminentButton() -> some View {
-        buttonStyle(InkButtonStyle())
-    }
-}
+// MARK: Buttons
 
 /// The primary button: ink fill with paper text, a slight press.
 struct InkButtonStyle: ButtonStyle {
@@ -268,71 +240,6 @@ struct BrandBadge: View {
             .frame(width: size, height: size)
             .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).fill(Brand.ink))
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: Banners
-
-/// An inline problem or hint with an optional action.
-struct Banner<Actions: View>: View {
-    enum Style {
-        case warning
-        case info
-        case error
-    }
-
-    let style: Style
-    let symbol: String
-    let title: String
-    var message: String?
-    @ViewBuilder var actions: Actions
-
-    init(_ style: Style, symbol: String, title: String, message: String? = nil, @ViewBuilder actions: () -> Actions) {
-        self.style = style
-        self.symbol = symbol
-        self.title = title
-        self.message = message
-        self.actions = actions()
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.callout.weight(.semibold))
-                if let message {
-                    Text(message)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 8) { actions }
-                    .controlSize(.small)
-                    .padding(.top, 3)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(style == .info ? 0.04 : 0.07))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(style == .info ? 0.12 : 0.3), lineWidth: style == .info ? 0.5 : 1)
-        )
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension Banner where Actions == EmptyView {
-    init(_ style: Style, symbol: String, title: String, message: String? = nil) {
-        self.init(style, symbol: symbol, title: title, message: message) { EmptyView() }
     }
 }
 

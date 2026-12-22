@@ -168,9 +168,8 @@ struct SetupView: View {
     /// A live check of the relay, read from the connection's status line.
     private var relayCheck: (state: TetherState, text: String) {
         guard model.relayConfigured else { return (.resting, "Enter your relay's address.") }
-        let lower = model.connection.statusText.lowercased()
         let status = DroidtoshStatus(statusText: model.connection.statusText)
-        if status == .connected || lower.contains("waiting for phone") {
+        if model.connection.relayReachable {
             return (.linked, "Reachable. Its certificate will be pinned when you pair.")
         }
         if status == .offline { return (.resting, model.connection.statusText) }
@@ -239,17 +238,22 @@ struct SetupView: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
             if let uri = model.pairing.pairingURI {
                 Button {
-                    NSPasteboard.general.clearContents()
+                    // On this Mac only (not Universal Clipboard), and not for longer than pairing takes.
+                    NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
                     NSPasteboard.general.setString(uri, forType: .string)
                     // The link carries the pairing key; keep clipboard sync off it.
                     NSPasteboard.general.setString("", forType: SystemPasteboard.concealedType)
+                    let change = NSPasteboard.general.changeCount
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+                        if NSPasteboard.general.changeCount == change { NSPasteboard.general.clearContents() }
+                    }
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 } label: {
                     Label(copied ? "Copied" : "Copy Pairing Link", systemImage: copied ? "checkmark" : "link")
                 }
                 .buttonStyle(OutlineButtonStyle(compact: true))
-                .help("Copies a link you can open on the phone instead of scanning. It contains the pairing key.")
+                .help("Copies a link you can open on the phone instead of scanning. It contains the pairing key and is cleared from the clipboard after 2 minutes.")
             }
         }
     }

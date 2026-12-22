@@ -142,6 +142,9 @@ class FileTransferEngine(
     private val finished = ArrayDeque<TransferInfo>()
     // Replies to re-sent Ends of transfers that already finished, so a retransmission gets the same answer.
     private val completions = LinkedHashMap<String, Envelope>()
+    // Incoming transfers the user cancelled. The cancel can expire before the Mac reconnects, and its
+    // re-offer must not start the file again.
+    private val cancelledIncoming = LinkedHashSet<String>()
     private var connected = false
     // Connected to a Mac that didn't negotiate `files`: nothing outgoing can be sent this session.
     private var unsupported = false
@@ -410,8 +413,14 @@ class FileTransferEngine(
             return
         }
         if (id in committing) return
+        if (id in cancelledIncoming) {
+            sendCancel(id, "user")
+            return
+        }
         incoming[id]?.let { existing ->
             if (existing.size == offer.size) {
+                // Accepting restarts the clock, or a partial close to its limit is dropped before a chunk comes.
+                existing.lastActivity = clock()
                 // The partial must hold exactly the bytes we hashed; otherwise start over.
                 if (existing.partial.length() != existing.written) {
                     runCatching { existing.out?.close() }
@@ -658,6 +667,8 @@ class FileTransferEngine(
         incoming.remove(id)?.let { transfer ->
             runCatching { transfer.out?.close() }
             transfer.partial.delete()
+            cancelledIncoming += id
+            if (cancelledIncoming.size > KEEP_COMPLETIONS) cancelledIncoming.remove(cancelledIncoming.first())
             sendCancel(id, "user")
             finish(info(transfer, TransferStatus.CANCELLED, "user"))
         }
@@ -667,6 +678,32 @@ class FileTransferEngine(
             closeSource(transfer)
             finish(info(transfer, TransferStatus.CANCELLED, "user"))
         }
+        publish()
+    }
+
+    /**
+     * Forgets every transfer and tells nobody (unpairing): what is queued was meant for the Mac that was
+     * paired, not for the next one.
+     */
+    @Synchronized
+    fun reset() {
+        preparing.forEach { (id, name) ->
+            finish(TransferInfo(id, TransferDirection.OUTGOING, name, 0, 0, TransferStatus.CANCELLED, "user"))
+        }
+        preparing.clear()
+        incoming.values.forEach { transfer ->
+            runCatching { transfer.out?.close() }
+            transfer.partial.delete()
+            finish(info(transfer, TransferStatus.CANCELLED, "user"))
+        }
+        incoming.clear()
+        queue.forEach { transfer ->
+            closeSource(transfer)
+            finish(info(transfer, TransferStatus.CANCELLED, "user"))
+        }
+        queue.clear()
+        completions.clear()
+        cancelledIncoming.clear()
         publish()
     }
 
@@ -718,6 +755,10 @@ class FileTransferEngine(
     }
 
     /** Drops partials 10 minutes after their last chunk and marks stalled sends; call every second or so. */
+    /** Whether [pump] may have something to send later without another wake-up (the queue was full). */
+    @get:Synchronized
+    val hasOutgoing: Boolean get() = connected && queue.isNotEmpty()
+
     @Synchronized
     fun tick() {
         val now = clock()

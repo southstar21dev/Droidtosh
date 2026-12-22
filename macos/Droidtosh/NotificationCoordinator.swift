@@ -122,6 +122,14 @@ final class NotificationCoordinator {
         bridge.reset()
     }
 
+    /// Takes the unpaired phone's notifications off this Mac.
+    func resetForUnpair() {
+        bridge.reset()
+        packageByKey.removeAll()
+        packageByRequestID.removeAll()
+        installedApps = []
+    }
+
     func sendSnapshotRequest() {
         send?(protocolEnvelope(.snapshotRequest(DSSnapshotRequest())))
     }

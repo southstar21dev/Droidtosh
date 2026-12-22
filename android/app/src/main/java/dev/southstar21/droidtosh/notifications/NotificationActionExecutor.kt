@@ -1,6 +1,7 @@
 package dev.southstar21.droidtosh.notifications
 
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.RemoteInput
 import android.content.Context
@@ -48,6 +49,12 @@ class NotificationActionExecutor(
 
 class AndroidPendingIntentSender(private val context: Context) : PendingIntentSender {
     override fun send(action: Notification.Action, replyText: String?): SendResult {
+        // The app asked Android to have the phone unlocked for this action; the shade does the same.
+        if (Build.VERSION.SDK_INT >= 31 && action.isAuthenticationRequired &&
+            context.getSystemService(KeyguardManager::class.java).isDeviceLocked
+        ) {
+            return SendResult(false, "Unlock your phone first")
+        }
         return try {
             val intent = Intent()
             val remoteInputs = action.remoteInputs
@@ -66,10 +73,10 @@ class AndroidPendingIntentSender(private val context: Context) : PendingIntentSe
             } else {
                 action.actionIntent.send(context, 0, intent)
             }
-            android.util.Log.d("DroidsyncCalls", "send action title=${action.title} ok=true")
+            android.util.Log.d("DroidsyncCalls", "send action ok=true")
             SendResult(true)
         } catch (error: Exception) {
-            android.util.Log.d("DroidsyncCalls", "send action title=${action.title} failed: $error")
+            android.util.Log.d("DroidsyncCalls", "send action failed: ${error.javaClass.simpleName}")
             SendResult(false, "${error.javaClass.simpleName}: ${error.message}")
         }
     }

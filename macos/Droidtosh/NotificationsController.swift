@@ -106,6 +106,7 @@ final class NotificationsController: ObservableObject {
     }
 
     func resetForUnpair() {
+        coordinator?.resetForUnpair()
         installedApps = []
         appLabels = [:]
     }

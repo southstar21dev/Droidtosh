@@ -193,9 +193,7 @@ fun MainShell(
 @Composable
 private fun rememberAppActions(state: AppState): AppActions {
     val context = LocalContext.current
-    val permissionsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { state.refreshPermissions() }
+    val requestPermissions = rememberPermissionRequest { state.refreshPermissions() }
     val pickFilesLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> if (uris.isNotEmpty()) state.sendFiles(uris) }
@@ -205,7 +203,7 @@ private fun rememberAppActions(state: AppState): AppActions {
 
     return remember(state, context) {
         AppActions(
-            requestPermissions = { permissionsLauncher.launch(it) },
+            requestPermissions = requestPermissions,
             openNotificationAccess = {
                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             },
