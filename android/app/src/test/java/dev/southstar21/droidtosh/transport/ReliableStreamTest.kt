@@ -235,4 +235,22 @@ class ReliableStreamTest {
         assertTrue(ReliableStream.isReliable(newEnvelope { setFindPhoneRequest(FindPhoneRequest.getDefaultInstance()) }))
         assertFalse(ReliableStream.isReliable(newEnvelope { setDeviceStatus(DeviceStatus.getDefaultInstance()) }))
     }
+
+    @Test
+    fun watchCompletesOnlyWhenThatEnvelopeIsAcked() {
+        val stream = ReliableStream()
+        stream.onPeerResume(Resume.newBuilder().setStreamId("mac").build())
+        val first = newEnvelope { setClipboardText(ClipboardText.newBuilder().setText("a")) }
+        val watched = newEnvelope { setClipboardText(ClipboardText.newBuilder().setText("b")) }
+        val acked = stream.watch(watched)
+        stream.prepareOutgoing(first)
+        // Not written yet: an ack for something else says nothing about it.
+        stream.onReceive(Envelope.newBuilder().setAck(1).build())
+        assertFalse(acked.isCompleted)
+        stream.prepareOutgoing(watched)
+        stream.onReceive(Envelope.newBuilder().setAck(1).build())
+        assertFalse(acked.isCompleted)
+        stream.onReceive(Envelope.newBuilder().setAck(2).build())
+        assertTrue(acked.isCompleted)
+    }
 }
